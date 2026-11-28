@@ -54,10 +54,20 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        Names(body).ShouldBe(["season", "sources", "page", "pageSize", "totalItems", "totalPages", "items"]);
+        Names(body).ShouldBe(["season", "sources", "wetVsDry", "page", "pageSize", "totalItems", "totalPages", "items"]);
         body.GetProperty("season").GetInt32().ShouldBe(2024);
         body.GetProperty("sources").EnumerateArray().ShouldHaveSingleItem().GetRawText()
             .ShouldBe("""{"section":"races","provider":"jolpica","origin":"primary","status":"ok","detail":null}""");
+        var comparison = body.GetProperty("wetVsDry");
+        Names(comparison).ShouldBe(["racesWithoutConditions", "wet", "dry"]);
+        comparison.GetProperty("racesWithoutConditions").GetInt32().ShouldBe(1);
+        Names(comparison.GetProperty("wet")).ShouldBe(
+        [
+            "races", "averagePlacesMoved", "averageRetirements", "firstOnGridWinRate", "averageWinnerGrid",
+            "averageSafetyCarPeriods", "racesWithTrackData", "smallSample",
+        ]);
+        comparison.GetProperty("wet").GetRawText().ShouldBe(
+            """{"races":0,"averagePlacesMoved":null,"averageRetirements":null,"firstOnGridWinRate":null,"averageWinnerGrid":null,"averageSafetyCarPeriods":null,"racesWithTrackData":0,"smallSample":true}""");
         (body.GetProperty("page").GetInt32(), body.GetProperty("pageSize").GetInt32(),
             body.GetProperty("totalItems").GetInt32(), body.GetProperty("totalPages").GetInt32()).ShouldBe((1, 25, 1, 1));
 

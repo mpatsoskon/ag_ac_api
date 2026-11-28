@@ -1,3 +1,4 @@
+using RaceAggregator.Domain.Comparison;
 using RaceAggregator.Domain.Records;
 
 namespace RaceAggregator.Application.Races;
@@ -5,15 +6,19 @@ namespace RaceAggregator.Application.Races;
 public static class RaceListing
 {
     /// <param name="rankedRounds">The rounds in relevance order, when the request has a search term.</param>
-    public static RacesPage Build(IReadOnlyList<RaceRecord> records, RacesRequest request, IReadOnlyList<int>? rankedRounds)
+    public static RacesPage Build(IReadOnlyList<RaceRecord> records, RacesRequest request, IReadOnlyList<int>? rankedRounds, int smallSampleBelow)
     {
         var filtered = records
             .Where(record => request.Winner is null
                 || string.Equals(record.Summary.Winner?.Driver.Code, request.Winner, StringComparison.OrdinalIgnoreCase))
             .Where(record => StartsWithin(record, request.From, request.To))
-            .Where(record => request.Conditions is null || record.Conditions?.Value == request.Conditions);
+            .ToList();
 
-        var sorted = Sort(filtered, request.Sort).ToList();
+        // Computed before the conditions filter, so filtering to wet still compares wet with dry.
+        var comparison = WetVsDryCalculator.Compute([.. filtered.Select(ComparisonInput.From)], smallSampleBelow);
+
+        var sorted = Sort(filtered.Where(record => request.Conditions is null || record.Conditions?.Value == request.Conditions), request.Sort)
+            .ToList();
 
         // Clamped in long arithmetic, so a huge page number gives an empty page instead of overflowing.
         var skip = (int)Math.Min((long)(request.Page - 1) * request.PageSize, sorted.Count);
@@ -22,7 +27,8 @@ public static class RaceListing
             request.Page,
             request.PageSize,
             sorted.Count,
-            (sorted.Count + request.PageSize - 1) / request.PageSize);
+            (sorted.Count + request.PageSize - 1) / request.PageSize,
+            comparison);
     }
 
     private static bool StartsWithin(RaceRecord record, DateOnly? from, DateOnly? to)

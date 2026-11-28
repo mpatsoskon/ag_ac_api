@@ -26,7 +26,7 @@ public sealed class GetRacesHandler(SeasonLoader loader, TimeProvider time, Race
 
         return new GetRacesResult.Ok(
             load.Season,
-            RaceListing.Build(load.Races, request, rankedRounds: null),
+            RaceListing.Build(load.Races, request, rankedRounds: null, settings.SmallSampleBelow),
             load.Sources,
             SeasonArticle: null);
     }

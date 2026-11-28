@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using RaceAggregator.Application.Races;
+using RaceAggregator.Domain.Comparison;
 using RaceAggregator.Domain.Conditions;
 using RaceAggregator.Domain.Records;
 
@@ -9,6 +10,7 @@ namespace RaceAggregator.Api.Contracts;
 public sealed record RacesResponse(
     int Season,
     IReadOnlyList<SourceResponse> Sources,
+    WetVsDryResponse WetVsDry,
     int Page,
     int PageSize,
     int TotalItems,
@@ -18,11 +20,47 @@ public sealed record RacesResponse(
     public static RacesResponse From(GetRacesResult.Ok result) => new(
         result.Season,
         [.. result.Sources.Select(SourceResponse.From)],
+        WetVsDryResponse.From(result.Page.Comparison),
         result.Page.Page,
         result.Page.PageSize,
         result.Page.TotalItems,
         result.Page.TotalPages,
         [.. result.Page.Items.Select(RaceItem.From)]);
+}
+
+/// <summary>The season's wet races compared with its dry races, over every race that matches the filters except <c>conditions</c>.</summary>
+public sealed record WetVsDryResponse(
+    [property: Description("Races with no wet or dry verdict; they are in neither group.")]
+    int RacesWithoutConditions,
+    GroupStatsResponse Wet,
+    GroupStatsResponse Dry)
+{
+    public static WetVsDryResponse From(WetVsDry comparison) =>
+        new(comparison.RacesWithoutConditions, GroupStatsResponse.From(comparison.Wet), GroupStatsResponse.From(comparison.Dry));
+}
+
+public sealed record GroupStatsResponse(
+    int Races,
+    double? AveragePlacesMoved,
+    double? AverageRetirements,
+    [property: Description("The share of races won by the car that started first.")]
+    double? FirstOnGridWinRate,
+    double? AverageWinnerGrid,
+    [property: Description("Safety cars plus virtual safety cars per race, over the races with track data.")]
+    double? AverageSafetyCarPeriods,
+    int RacesWithTrackData,
+    [property: Description("True when the group has fewer races than the configured small-sample threshold.")]
+    bool SmallSample)
+{
+    public static GroupStatsResponse From(GroupStats stats) => new(
+        stats.Races,
+        ContractValues.Round2(stats.AveragePlacesMoved),
+        ContractValues.Round2(stats.AverageRetirements),
+        ContractValues.Round2(stats.FirstOnGridWinRate),
+        ContractValues.Round2(stats.AverageWinnerGrid),
+        ContractValues.Round2(stats.AverageSafetyCarPeriods),
+        stats.RacesWithTrackData,
+        stats.SmallSample);
 }
 
 /// <summary>One Grand Prix: its result, and the track, weather, conditions and article where available.</summary>

@@ -1,4 +1,5 @@
 using RaceAggregator.Application.Races;
+using RaceAggregator.Domain.Conditions;
 using RaceAggregator.Domain.Races;
 using RaceAggregator.Domain.Records;
 using RaceAggregator.Domain.Track;
@@ -42,12 +43,12 @@ public class RaceListingTests
         record with { Summary = record.Summary with { Retirements = retirements } };
 
     private static int[] Rounds(IReadOnlyList<RaceRecord> records, RacesRequest request) =>
-        [.. RaceListing.Build(records, request, rankedRounds: null).Items.Select(record => record.Race.Round)];
+        [.. RaceListing.Build(records, request, rankedRounds: null, smallSampleBelow: 5).Items.Select(record => record.Race.Round)];
 
     [Fact]
     public void Dates_outside_the_season_give_an_empty_page()
     {
-        var page = RaceListing.Build([Race(1), Race(2)], Season2024 with { From = new DateOnly(2025, 1, 1) }, null);
+        var page = RaceListing.Build([Race(1), Race(2)], Season2024 with { From = new DateOnly(2025, 1, 1) }, null, 5);
 
         page.Items.ShouldBeEmpty();
         page.TotalItems.ShouldBe(0);
@@ -116,9 +117,9 @@ public class RaceListingTests
     {
         RaceRecord[] records = [Race(1), Race(2), Race(3)];
 
-        var last = RaceListing.Build(records, Season2024 with { Page = 2, PageSize = 2 }, null);
-        var past = RaceListing.Build(records, Season2024 with { Page = 3, PageSize = 2 }, null);
-        var farPast = RaceListing.Build(records, Season2024 with { Page = int.MaxValue, PageSize = 50 }, null);
+        var last = RaceListing.Build(records, Season2024 with { Page = 2, PageSize = 2 }, null, 5);
+        var past = RaceListing.Build(records, Season2024 with { Page = 3, PageSize = 2 }, null, 5);
+        var farPast = RaceListing.Build(records, Season2024 with { Page = int.MaxValue, PageSize = 50 }, null, 5);
 
         last.Items.Select(record => record.Race.Round).ShouldBe([3]);
         past.Items.ShouldBeEmpty();
@@ -133,5 +134,21 @@ public class RaceListingTests
         RaceRecord[] records = [Race(1, winnerCode: "VER"), Race(2, winnerCode: null), Race(3, winnerCode: "HAM")];
 
         Rounds(records, Season2024 with { Winner = "ver" }).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Comparison_ignores_the_conditions_filter()
+    {
+        RaceRecord[] records =
+        [
+            Race(1) with { Conditions = new RaceConditions(WetDry.Wet, ConditionsBasis.TrackSensor, WetDry.Wet, null) },
+            Race(2) with { Conditions = new RaceConditions(WetDry.Dry, ConditionsBasis.TrackSensor, WetDry.Dry, null) },
+            Race(3) with { Conditions = new RaceConditions(WetDry.Dry, ConditionsBasis.TrackSensor, WetDry.Dry, null) },
+        ];
+
+        var page = RaceListing.Build(records, Season2024 with { Conditions = WetDry.Wet }, null, 5);
+
+        page.Items.Select(record => record.Race.Round).ShouldBe([1]);
+        (page.Comparison.Wet.Races + page.Comparison.Dry.Races).ShouldBe(3);
     }
 }

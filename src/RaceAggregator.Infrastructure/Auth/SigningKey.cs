@@ -8,7 +8,7 @@ namespace RaceAggregator.Infrastructure.Auth;
 
 public sealed class SigningKey
 {
-    private const int MinimumBytes = 32;
+    internal const int MinimumBytes = 32;
     private const int GeneratedBytes = 64;
 
     private SigningKey(byte[] bytes)
@@ -18,6 +18,8 @@ public sealed class SigningKey
 
     public SymmetricSecurityKey Key { get; }
 
+    internal static bool HasMinimumLength(string key) => Encoding.UTF8.GetByteCount(key) >= MinimumBytes;
+
     public static SigningKey Create(JwtOptions options, IHostEnvironment environment, ILogger logger)
     {
         if (string.IsNullOrEmpty(options.SigningKey) && environment.IsDevelopment())
@@ -26,12 +28,11 @@ public sealed class SigningKey
             return new SigningKey(RandomNumberGenerator.GetBytes(GeneratedBytes));
         }
 
-        var bytes = Encoding.UTF8.GetBytes(options.SigningKey);
-        if (bytes.Length < MinimumBytes)
+        if (!HasMinimumLength(options.SigningKey))
         {
             throw new InvalidOperationException($"Jwt:SigningKey must be at least {MinimumBytes} bytes.");
         }
 
-        return new SigningKey(bytes);
+        return new SigningKey(Encoding.UTF8.GetBytes(options.SigningKey));
     }
 }

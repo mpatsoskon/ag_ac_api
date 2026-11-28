@@ -59,6 +59,48 @@ public class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         body.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
     }
 
+    [Fact]
+    public async Task Issued_token_is_accepted_by_the_bearer_handler()
+    {
+        var client = await factory.CreateClientAs("demo");
+
+        var response = await client.GetAsync("/api/nothing-here", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Production_401_has_a_problem_details_body_with_trace_id()
+    {
+        await using var production = factory.WithEnvironment("Production");
+        var client = production.CreateClient();
+
+        var response = await client.GetAsync("/api/nothing-here", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Production_host_with_a_short_signing_key_fails_to_start()
+    {
+        using var production = factory
+            .WithEnvironment("Production")
+            .WithSettings(new Dictionary<string, string?> { ["Jwt:SigningKey"] = "too-short" });
+
+        Should.Throw<Exception>(() => production.CreateClient());
+    }
+
+    [Fact]
+    public void Demo_user_without_a_role_fails_to_start()
+    {
+        using var broken = factory.WithSettings(new Dictionary<string, string?> { ["Auth:Users:0:Role"] = "" });
+
+        Should.Throw<Exception>(() => broken.CreateClient());
+    }
+
     [Theory]
     [InlineData("/openapi/v1.json")]
     [InlineData("/scalar/v1")]

@@ -122,7 +122,7 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
-        response.Headers.RetryAfter?.ToString().ShouldBe(expectedRetryAfter);
+        (response.Headers.RetryAfter?.ToString()).ShouldBe(expectedRetryAfter);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         body.GetProperty("title").GetString().ShouldBe("Race results unavailable");
         body.GetProperty("detail").GetString()

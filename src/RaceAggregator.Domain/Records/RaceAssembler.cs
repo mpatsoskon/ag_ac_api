@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using RaceAggregator.Domain.Articles;
+using RaceAggregator.Domain.Conditions;
 using RaceAggregator.Domain.Races;
 using RaceAggregator.Domain.Track;
 using RaceAggregator.Domain.Weather;
@@ -14,14 +15,20 @@ public static class RaceAssembler
         TrackSession? track,
         ImmutableArray<HourlyReading> hourly,
         Article? article,
-        AssemblySettings settings) =>
-        new(
+        AssemblySettings settings)
+    {
+        var window = RaceWindows.For(race.ScheduledStart, race.RaceTime, track?.ChequeredAt, settings.Window);
+        var trackMetrics = track is null ? null : TrackCalculator.Measure(track, window);
+        var weather = WeatherCalculator.Summarize(hourly, window);
+
+        return new RaceRecord(
             race,
             RaceSummary.Of(race),
-            new RaceWindow(race.ScheduledStart, race.ScheduledStart + (race.RaceTime ?? settings.Window.DefaultLength)),
-            Track: null,
-            Weather: null,
+            window,
+            trackMetrics,
+            weather,
             hourly,
-            Conditions: null,
+            ConditionsRule.Decide(trackMetrics, weather, settings.Thresholds),
             article);
+    }
 }

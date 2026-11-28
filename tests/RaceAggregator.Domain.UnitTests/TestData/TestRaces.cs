@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using RaceAggregator.Domain.Races;
+using RaceAggregator.Domain.Track;
 
 namespace RaceAggregator.Domain.UnitTests.TestData;
 
@@ -44,6 +45,16 @@ internal static class TestRaces
         results.Add(Result("SAR", null, 0, Outcome.DidNotStart, status: "Did not start", laps: 0));
 
         return SaoPauloRace([.. results]);
+    }
+
+    public static TrackSession Melbourne2023Session()
+    {
+        var day = new DateTimeOffset(2023, 4, 2, 0, 0, 0, TimeSpan.Zero);
+        RaceControlMessage RedFlag(int hour, int minute) =>
+            new(day.AddHours(hour).AddMinutes(minute), null, "Flag", "RED", "RED FLAG");
+
+        return new TrackSession(1, day.AddHours(5), day.AddHours(7), null, [],
+            [RedFlag(5, 17), RedFlag(6, 41), RedFlag(7, 0), RedFlag(7, 37)]);
     }
 
     private static Race SaoPauloRace(ImmutableArray<RaceResult> results) =>

@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RaceAggregator.Api/RaceAggregator.Api.csproj" />
+    <Project Path="src/RaceAggregator.Application/RaceAggregator.Application.csproj" />
+    <Project Path="src/RaceAggregator.Domain/RaceAggregator.Domain.csproj" />
+    <Project Path="src/RaceAggregator.Infrastructure/RaceAggregator.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RaceAggregator.Api.IntegrationTests/RaceAggregator.Api.IntegrationTests.csproj" />
+    <Project Path="tests/RaceAggregator.Application.UnitTests/RaceAggregator.Application.UnitTests.csproj" />
+    <Project Path="tests/RaceAggregator.Domain.UnitTests/RaceAggregator.Domain.UnitTests.csproj" />
+    <Project Path="tests/RaceAggregator.Infrastructure.UnitTests/RaceAggregator.Infrastructure.UnitTests.csproj" />
+  </Folder>
+</Solution>

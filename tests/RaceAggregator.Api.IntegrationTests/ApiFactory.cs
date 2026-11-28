@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using RaceAggregator.Api.IntegrationTests.TestDoubles;
 using RaceAggregator.Infrastructure.Auth;
+using RaceAggregator.Infrastructure.Http;
 
 namespace RaceAggregator.Api.IntegrationTests;
 
@@ -15,16 +18,26 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     private readonly IDictionary<string, string?> _extraSettings;
     private readonly string _environment;
+    private readonly Action<IServiceCollection> _services;
 
-    public ApiFactory() : this(new Dictionary<string, string?>(), "Development")
+    public ApiFactory() : this(new Dictionary<string, string?>(), "Development", _ => { }, new SampleHandler())
     {
     }
 
-    private ApiFactory(IDictionary<string, string?> extraSettings, string environment)
+    private ApiFactory(
+        IDictionary<string, string?> extraSettings,
+        string environment,
+        Action<IServiceCollection> services,
+        HttpMessageHandler network)
     {
         _extraSettings = extraSettings;
         _environment = environment;
+        _services = services;
+        Network = network;
     }
+
+    /// <summary>The primary handler of every external API's named client, so no test reaches a real API (§17).</summary>
+    public HttpMessageHandler Network { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -41,7 +54,16 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["Auth:Users:1:PasswordHash"] = AdminHash,
             ["Auth:Users:1:Role"] = "admin",
             ["Jwt:SigningKey"] = new string('k', 48),
-            ["TokenEndpoint:PermitsPerMinute"] = "1000"
+            ["TokenEndpoint:PermitsPerMinute"] = "1000",
+            // Fixed, so a developer's own Redis or fault injection never leaks into a test.
+            ["ConnectionStrings:Redis"] = "",
+            ["Diagnostics:FaultInjection:Enabled"] = "false",
+            // No retry delay and generous buckets, so end-to-end loads never wait on real time.
+            ["Sources:Retry:BaseDelayMs"] = "0",
+            ["Sources:Jolpica:RateLimit:TokenLimit"] = "1000",
+            ["Sources:OpenF1:RateLimit:TokenLimit"] = "1000",
+            ["Sources:OpenMeteo:RateLimit:TokenLimit"] = "1000",
+            ["Sources:Wikipedia:RateLimit:TokenLimit"] = "1000"
         };
         foreach (var (key, value) in _extraSettings)
         {
@@ -52,11 +74,31 @@ public class ApiFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
+
+        builder.ConfigureTestServices(services =>
+        {
+            // Set per name: a default for every client loses to a registration's own primary handler (§17).
+            var apis = services
+                .Where(descriptor => !descriptor.IsKeyedService)
+                .Select(descriptor => descriptor.ImplementationInstance)
+                .OfType<ExternalApiName>()
+                .ToList();
+            foreach (var api in apis)
+            {
+                services.AddHttpClient(api.Value).ConfigurePrimaryHttpMessageHandler(() => Network);
+            }
+
+            _services(services);
+        });
     }
 
-    public ApiFactory WithSettings(IDictionary<string, string?> settings) => new(settings, _environment);
+    public ApiFactory WithSettings(IDictionary<string, string?> settings) => new(settings, _environment, _services, Network);
 
-    public ApiFactory WithEnvironment(string environment) => new(_extraSettings, environment);
+    public ApiFactory WithEnvironment(string environment) => new(_extraSettings, environment, _services, Network);
+
+    public ApiFactory WithServices(Action<IServiceCollection> services) => new(_extraSettings, _environment, services, Network);
+
+    public ApiFactory WithNetwork(HttpMessageHandler network) => new(_extraSettings, _environment, _services, network);
 
     // Mints the token through TokenIssuer so that tests of other endpoints don't spend the token endpoint's rate limit (§17).
     public Task<HttpClient> CreateClientAs(string username)

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -5,8 +7,10 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using RaceAggregator.Api.Composition;
 using RaceAggregator.Api.Endpoints;
 using RaceAggregator.Api.Errors;
+using RaceAggregator.Api.OpenApi;
 using RaceAggregator.Infrastructure;
 using RaceAggregator.Infrastructure.Auth;
 using Scalar.AspNetCore;
@@ -14,6 +18,9 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+builder.Services.AddApplicationServices(builder.Configuration);
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower)));
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
@@ -96,7 +103,7 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
         new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] }
     ];
     return Task.CompletedTask;
-}));
+}).AddOperationTransformer<QueryParameterTransformer>());
 
 var app = builder.Build();
 
@@ -107,6 +114,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapAuthEndpoints();
+app.MapRacesEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

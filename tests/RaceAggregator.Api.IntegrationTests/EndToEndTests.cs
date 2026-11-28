@@ -1,0 +1,89 @@
+using System.Net;
+using RaceAggregator.Api.IntegrationTests.TestDoubles;
+using Shouldly;
+
+namespace RaceAggregator.Api.IntegrationTests;
+
+/// <summary>
+/// The whole app with only the network faked: recorded responses from <c>Samples/e2e</c> for season 2024,
+/// trimmed to rounds 21 and 22.
+/// </summary>
+public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    private const string Season2024 = "/api/races?season=2024";
+
+    /// <summary>The outbound calls one cold load of the season makes, measured on a fresh app.</summary>
+    private async Task<int> ColdLoadCallsAsync()
+    {
+        var network = new SampleHandler("e2e");
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        return network.Calls;
+    }
+
+    [Fact]
+    public async Task Repeat_request_makes_no_outbound_calls()
+    {
+        var network = new SampleHandler("e2e");
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var cold = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+        var callsAfterCold = network.Calls;
+        var repeat = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+
+        cold.StatusCode.ShouldBe(HttpStatusCode.OK);
+        repeat.StatusCode.ShouldBe(HttpStatusCode.OK);
+        callsAfterCold.ShouldBeGreaterThan(0);
+        network.Calls.ShouldBe(callsAfterCold);
+        (await repeat.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
+            .ShouldBe(await cold.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Concurrent_cold_requests_make_one_upstream_call_per_key()
+    {
+        var coldLoadCalls = await ColdLoadCallsAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var network = new SampleHandler("e2e") { Hold = release.Task };
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var requests = Enumerable.Range(0, 5)
+            .Select(_ => client.GetAsync(Season2024, TestContext.Current.CancellationToken))
+            .ToArray();
+        await network.Requested.WaitAsync(TestContext.Current.CancellationToken);
+        // Gives the other four requests time to reach the cache while the first one's load is held upstream.
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        release.SetResult();
+        var responses = await Task.WhenAll(requests);
+
+        responses.ShouldAllBe(response => response.StatusCode == HttpStatusCode.OK);
+        network.Calls.ShouldBe(coldLoadCalls);
+    }
+
+    [Fact]
+    public async Task One_clients_cancellation_does_not_fail_another()
+    {
+        var coldLoadCalls = await ColdLoadCallsAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var network = new SampleHandler("e2e") { Hold = release.Task };
+        await using var app = factory.WithNetwork(network);
+        var clientA = await app.CreateClientAs("demo");
+        var clientB = await app.CreateClientAs("demo");
+
+        var requestB = clientB.GetAsync(Season2024, TestContext.Current.CancellationToken);
+        await network.Requested.WaitAsync(TestContext.Current.CancellationToken);
+        using var cancelA = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cancelA.CancelAfter(TimeSpan.FromMilliseconds(50));
+        await Should.ThrowAsync<OperationCanceledException>(() => clientA.GetAsync(Season2024, cancelA.Token));
+        release.SetResult();
+
+        (await requestB).StatusCode.ShouldBe(HttpStatusCode.OK);
+        network.Calls.ShouldBe(coldLoadCalls);
+    }
+}

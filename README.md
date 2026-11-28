@@ -1,0 +1,172 @@
+# Race Aggregator
+
+An ASP.NET Core (.NET 10) service that asks one question of every completed Formula 1 race: did the rain decide it?
+
+## What it does and why
+
+For one season at a time, the service merges data from four free, keyless public APIs into a single list of races. For each Grand Prix it shows:
+
+- the winner and where they started, the car that started first, and who gained the most places
+- how far the order moved between grid and finish, and how many cars retired
+- safety cars and red flags
+- the weather at the circuit during the race
+- a `wet` or `dry` verdict, which source decided it, and what each source said
+- the race's Wikipedia summary
+
+The list can be filtered, sorted and paged, and it compares wet races with dry ones across the season.
+
+The 2024 São Paulo Grand Prix shows why the question matters. Lando Norris started first and Max Verstappen started 17th. Rain fell through most of the race: the track-side sensor reported rain in 97 of the 127 readings taken during the race, and the weather model gives 4.68 mm at Interlagos over the same window. Verstappen won, and Norris finished sixth.
+
+The sources:
+
+- **Jolpica-F1**, the successor to the Ergast API: the races, the results with starting grids, and each circuit's coordinates. It is the primary source.
+- **OpenF1**: the track-side rain sensor and race control (safety cars, red flags, the chequered flag) for races from 2023. It is also the fallback source of results when Jolpica is down.
+- **Open-Meteo**: historical weather at the circuit during the race.
+- **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
+
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. Track data, weather, the wet or dry verdict, articles, search, the wet-versus-dry comparison, the OpenF1 fallback, request statistics and anomaly logging are coming.
+
+## How this meets the brief
+
+| Requirement or evaluation criterion | Where | Tests | Try it |
+|---|---|---|---|
+| An aggregation service on ASP.NET Core; integration of multiple APIs | `src/`: Domain, Application, Infrastructure and Api projects | all of `tests/` | `GET /api/races?season=2024` |
+| An architecture that makes adding APIs easy; code structure and maintainability | ports in `src/RaceAggregator.Application/Ports`, the enricher contract in `src/RaceAggregator.Application/Seasons`, one folder per provider in `src/RaceAggregator.Infrastructure` | `SeasonLoaderTests` | the step-by-step checklist (coming) |
+| At least three APIs fetched simultaneously | `src/RaceAggregator.Application/Seasons/SeasonLoader.cs` | `SeasonLoaderTests` | (coming, with the enrichers) |
+| An endpoint returning the aggregated data | `src/RaceAggregator.Api/Endpoints/RacesEndpoints.cs` | `RacesEndpointTests`, `EndToEndTests` | `GET /api/races?season=2024` |
+| Filtering and sorting by date, relevance and category | `src/RaceAggregator.Application/Races` | `RacesRequestParserTests`, `RaceListingTests` | `GET /api/races?season=2024&from=2024-10-01&sort=-winnerGrid`; relevance search (coming) |
+| Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors` | `FallbackRaceResultsTests`, `RacesEndpointTests` | `GET /api/races?season=abc` gives `400`; retries, the circuit breaker and the OpenF1 fallback (coming) |
+| Unit tests | `tests/` | | `dotnet test` |
+| Documentation | this README | | |
+| Caching; performance optimisations | `src/RaceAggregator.Infrastructure/Caching` | `CachedAdaptersTests`, `EndToEndTests` | repeat `GET /api/races?season=2024` |
+| Parallelism; asynchronous programming and scalability | `SeasonLoader` starts every source before awaiting any; `JolpicaRaceResults` fetches result pages concurrently | `SeasonLoaderTests`, `EndToEndTests` | |
+| Request statistics per API in performance buckets, kept in memory and thread-safe | (coming) | | `GET /api/statistics` (coming) |
+| JWT bearer authentication | `src/RaceAggregator.Infrastructure/Auth`, `src/RaceAggregator.Api/Program.cs` | `AuthTests`, `TokenIssuerTests` | `POST /api/auth/token` |
+| A background service that logs performance anomalies | (coming) | | |
+
+**Where "simultaneously" is met (coming, with the enrichers):** on a cold cache for a season from 2023, three APIs are called at once, before any of them has answered: Jolpica (results), OpenF1 (track), and Wikipedia (the season article, and the search when `q` is given). Open-Meteo and the Wikipedia page batches start as soon as the races arrive, while OpenF1 may still be running.
+
+## Quick start
+
+You need the .NET 10 SDK. Run these from the repository root.
+
+1. Store a random key for signing tokens. This is done once per clone, and tokens then survive restarts.
+
+   bash:
+
+   ```bash
+   dotnet user-secrets set Jwt:SigningKey "$(head -c 48 /dev/urandom | base64)" --project src/RaceAggregator.Api
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $key = [byte[]]::new(48); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key); dotnet user-secrets set Jwt:SigningKey ([Convert]::ToBase64String($key)) --project src/RaceAggregator.Api
+   ```
+
+2. Start the service on http://localhost:5080:
+
+   ```bash
+   dotnet run --project src/RaceAggregator.Api
+   ```
+
+3. In a second terminal, get a token as the `demo` user.
+
+   bash:
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:5080/api/auth/token -H "Content-Type: application/json" -d '{"username":"demo","password":"demo-pass"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $TOKEN = (Invoke-RestMethod -Method Post -Uri http://localhost:5080/api/auth/token -ContentType application/json -Body '{"username":"demo","password":"demo-pass"}').accessToken
+   ```
+
+4. List the 2024 season:
+
+   ```bash
+   curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2024"
+   ```
+
+   PowerShell:
+
+   ```powershell
+   Invoke-RestMethod -Uri "http://localhost:5080/api/races?season=2024" -Headers @{ Authorization = "Bearer $TOKEN" } | ConvertTo-Json -Depth 8
+   ```
+
+The first request for a season fetches it from Jolpica, which takes a second or two. A repeat comes from the cache in a few milliseconds.
+
+## Guided tour (coming)
+
+## Architecture (coming)
+
+## Prerequisites
+
+- The .NET 10 SDK.
+- Docker, only for the optional Redis cache (coming).
+
+No API keys or sign-ups are needed: every data source is free and keyless.
+
+## Running it
+
+```bash
+dotnet run --project src/RaceAggregator.Api
+```
+
+This uses the `http` launch profile, so the service listens on http://localhost:5080 and needs no development certificate. The profile sets the `Development` environment, which is the only one where:
+
+- the demo users exist
+- the OpenAPI document (`/openapi/v1.json`) and the Scalar UI (`/scalar/v1`) are served
+
+The signing key comes from user-secrets, as in the quick start, or from the `Jwt__SigningKey` environment variable. It must be at least 32 bytes. If none is set, Development generates a random key at startup and logs a warning; tokens then stop working whenever the service restarts. In any other environment, a missing or short key stops the service from starting.
+
+Running with Redis (coming).
+
+## Tokens
+
+Every endpoint needs `Authorization: Bearer <token>`, except the token endpoint itself, the OpenAPI document and Scalar.
+
+In Development, two demo users exist. They are for local use only; a real deployment would use an identity provider instead.
+
+| Username | Password | Role |
+|---|---|---|
+| `demo` | `demo-pass` | `user` |
+| `admin` | `admin-pass` | `admin` |
+
+`POST /api/auth/token` with `{"username": "demo", "password": "demo-pass"}` returns:
+
+```json
+{ "accessToken": "…", "tokenType": "Bearer", "expiresAt": "2026-11-28T10:00:00Z" }
+```
+
+- A token is valid for 60 minutes.
+- Wrong credentials get `401`, with the same message for an unknown user and a wrong password.
+- The endpoint accepts 10 requests per minute from one client IP; more get `429`.
+- `/api/statistics` (coming) needs the `admin` role; `demo` gets `403` there.
+
+## Endpoint reference (coming)
+
+## Configuration reference (coming)
+
+## Behaviour (coming)
+
+## Harder than it looks (coming)
+
+## Running the tests (coming)
+
+## Known limitations (coming)
+
+## F1 glossary (coming)
+
+## Licence and attribution
+
+The code is released under the MIT licence; see [LICENSE](LICENSE).
+
+The data comes from:
+
+- **Jolpica-F1**, the successor to the Ergast Developer API, for races and results.
+- **OpenF1**, an unofficial project that is not associated with Formula 1, for track data and fallback results. Its data is licensed under CC BY-NC-SA 4.0.
+- **Open-Meteo**, for historical weather. Its data is licensed under CC BY 4.0.
+- **Wikipedia**, for race article summaries. Its text is licensed under CC BY-SA 4.0.

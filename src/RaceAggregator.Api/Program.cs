@@ -115,6 +115,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapRacesEndpoints();
+app.MapStatisticsEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

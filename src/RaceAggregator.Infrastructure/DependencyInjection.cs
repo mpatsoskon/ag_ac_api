@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using RaceAggregator.Infrastructure.Auth;
 using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Jolpica;
+using RaceAggregator.Infrastructure.Statistics;
 
 namespace RaceAggregator.Infrastructure;
 
@@ -14,6 +15,7 @@ public static class DependencyInjection
         services.AddAuth(configuration, environment);
         services.AddJolpica(configuration);
         services.AddCaching(configuration);
+        services.AddStatistics(configuration);
         return services;
     }
 }

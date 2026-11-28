@@ -26,20 +26,24 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Repeat_request_makes_no_outbound_calls()
+    public async Task Repeat_request_makes_no_outbound_calls_and_leaves_statistics_unchanged()
     {
         var network = new SampleHandler("e2e");
         await using var app = factory.WithNetwork(network);
         var client = await app.CreateClientAs("demo");
+        var admin = await app.CreateClientAs("admin");
 
         var cold = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
         var callsAfterCold = network.Calls;
+        var statisticsAfterCold = await admin.GetStringAsync("/api/statistics", TestContext.Current.CancellationToken);
         var repeat = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
 
         cold.StatusCode.ShouldBe(HttpStatusCode.OK);
         repeat.StatusCode.ShouldBe(HttpStatusCode.OK);
         callsAfterCold.ShouldBeGreaterThan(0);
         network.Calls.ShouldBe(callsAfterCold);
+        (await admin.GetStringAsync("/api/statistics", TestContext.Current.CancellationToken))
+            .ShouldBe(statisticsAfterCold);
         (await repeat.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
             .ShouldBe(await cold.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }

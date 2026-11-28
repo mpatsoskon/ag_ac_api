@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. Track data, weather, the wet or dry verdict, articles, search, the wet-versus-dry comparison, the OpenF1 fallback, request statistics and anomaly logging are coming.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. Track data, weather, the wet or dry verdict, articles, search, the wet-versus-dry comparison, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 
@@ -40,7 +40,7 @@ The sources:
 | Documentation | this README | | |
 | Caching; performance optimisations | `src/RaceAggregator.Infrastructure/Caching` | `CachedAdaptersTests`, `EndToEndTests` | repeat `GET /api/races?season=2024` |
 | Parallelism; asynchronous programming and scalability | `SeasonLoader` starts every source before awaiting any; `JolpicaRaceResults` fetches result pages concurrently | `SeasonLoaderTests`, `EndToEndTests` | |
-| Request statistics per API in performance buckets, kept in memory and thread-safe | (coming) | | `GET /api/statistics` (coming) |
+| Request statistics per API in performance buckets, kept in memory and thread-safe | `src/RaceAggregator.Infrastructure/Statistics`, `src/RaceAggregator.Api/Endpoints/StatisticsEndpoints.cs` | `StatisticsStoreTests`, `PerformanceBucketsTests`, `StatisticsEndpointTests` | `GET /api/statistics` as `admin` |
 | JWT bearer authentication | `src/RaceAggregator.Infrastructure/Auth`, `src/RaceAggregator.Api/Program.cs` | `AuthTests`, `TokenIssuerTests` | `POST /api/auth/token` |
 | A background service that logs performance anomalies | (coming) | | |
 
@@ -144,7 +144,24 @@ In Development, two demo users exist. They are for local use only; a real deploy
 - A token is valid for 60 minutes.
 - Wrong credentials get `401`, with the same message for an unknown user and a wrong password.
 - The endpoint accepts 10 requests per minute from one client IP; more get `429`.
-- `/api/statistics` (coming) needs the `admin` role; `demo` gets `403` there.
+- `/api/statistics` needs the `admin` role; `demo` gets `403` there.
+
+## Request statistics
+
+`GET /api/statistics` (admin role) reports, for each external API, the number of requests, the number that failed, the average response time, and the same split into three buckets: fast (under 100 ms), average (100 to 200 ms, both ends included) and slow (over 200 ms). The thresholds are `RequestStatistics:FastBelowMs` and `RequestStatistics:SlowAboveMs`. Counts start at process start, and every registered API is listed, with `null` averages until it has been called.
+
+What counts as a request:
+
+- Every outbound HTTP attempt counts, retries included. A non-success response counts as failed.
+- An attempt that was cancelled counts as failed, with its duration, like a timeout. Telling a client that disconnected from a time limit running out would mean passing the caller's token through every handler, which this traffic does not justify.
+- A cache hit is not a request, because nothing is sent.
+
+How it is kept thread-safe:
+
+- The store is a singleton. A `ConcurrentDictionary` holds one entry per API, and each entry has its own `System.Threading.Lock`.
+- Under that lock an entry holds the lifetime totals (overall and per bucket) and a ring of per-minute slots stamped with the minute. A write resets a slot whose stamp is old. A read ignores slots outside the anomaly window, so a quiet API does not show stale minutes.
+- A snapshot is copied under the same lock, so the bucket counts always add up to the total.
+- A short lock was chosen over `Interlocked`. One update changes several fields that must agree with each other: count, sum, bucket and slot rotation. With separate atomic operations a reader could see the count of one request and the sum of another. A short lock is easy to prove correct, and its cost is negligible next to network latency. APIs do not contend with each other.
 
 ## Endpoint reference (coming)
 

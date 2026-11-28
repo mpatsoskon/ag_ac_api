@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace RaceAggregator.Infrastructure.Http;
 
@@ -9,7 +10,7 @@ public sealed class SourcesOptions
     [Required]
     public string UserAgent { get; set; } = "";
 
-    [Required]
+    [ValidateObjectMembers]
     public RetryOptions Retry { get; set; } = new();
 }
 

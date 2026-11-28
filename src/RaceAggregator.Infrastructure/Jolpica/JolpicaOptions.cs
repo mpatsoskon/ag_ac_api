@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace RaceAggregator.Infrastructure.Jolpica;
 
@@ -22,7 +23,7 @@ public sealed class JolpicaOptions
     [Range(0, 10)]
     public int MaxRetries { get; set; } = 2;
 
-    [Required]
+    [ValidateObjectMembers]
     public JolpicaRateLimitOptions RateLimit { get; set; } = new();
 }
 

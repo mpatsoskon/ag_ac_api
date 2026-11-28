@@ -6,6 +6,7 @@ using RaceAggregator.Domain.Conditions;
 using RaceAggregator.Domain.Records;
 using RaceAggregator.Domain.Windows;
 using RaceAggregator.Infrastructure.OpenF1;
+using RaceAggregator.Infrastructure.OpenMeteo;
 
 namespace RaceAggregator.Api.Composition;
 
@@ -42,6 +43,10 @@ public static class ApplicationServices
             TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<EnrichmentOptions>>().Value.TrackTimeLimitSeconds),
             TrackMatchTolerance));
         services.AddSingleton<IRaceEnricher, TrackEnricher>();
+        services.AddSingleton(sp => new WeatherSettings(
+            sp.GetRequiredService<IOptions<OpenMeteoOptions>>().Value.MaxConcurrency,
+            TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<EnrichmentOptions>>().Value.WeatherTimeLimitSeconds)));
+        services.AddSingleton<IRaceEnricher, WeatherEnricher>();
         services.AddSingleton<SeasonLoader>();
         services.AddSingleton<GetRacesHandler>();
         return services;

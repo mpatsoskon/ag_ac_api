@@ -22,11 +22,7 @@ public sealed record OpenF1Session(
 /// <summary>A season's sessions, cached under their own key so every OpenF1 adapter that needs them shares one call.</summary>
 public sealed class OpenF1Sessions(IHttpClientFactory http, HybridCache cache, CacheOptions options)
 {
-    private readonly HybridCacheEntryOptions _entry = new()
-    {
-        Expiration = TimeSpan.FromDays(options.DefaultTtlDays),
-        LocalCacheExpiration = TimeSpan.FromDays(options.DefaultTtlDays),
-    };
+    private readonly HybridCacheEntryOptions _entry = options.CreateDefaultEntry();
 
     public async Task<ImmutableArray<OpenF1Session>> GetAsync(int season, CancellationToken ct)
     {

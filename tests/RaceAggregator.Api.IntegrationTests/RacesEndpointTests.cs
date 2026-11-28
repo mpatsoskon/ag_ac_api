@@ -56,11 +56,12 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Names(body).ShouldBe(["season", "sources", "wetVsDry", "page", "pageSize", "totalItems", "totalPages", "items"]);
         body.GetProperty("season").GetInt32().ShouldBe(2024);
-        // The network fake has no OpenF1 sample, so the track section is unavailable while the races still arrive.
+        // The network fake has no OpenF1 or Open-Meteo sample, so those sections are unavailable while the races still arrive.
         body.GetProperty("sources").EnumerateArray().Select(source => source.GetRawText()).ShouldBe(
         [
             """{"section":"races","provider":"jolpica","origin":"primary","status":"ok","detail":null}""",
             """{"section":"track","provider":"openf1","origin":null,"status":"unavailable","detail":"provider error"}""",
+            """{"section":"weather","provider":"open-meteo","origin":null,"status":"unavailable","detail":"weather fetch failed for 1 of 1 races"}""",
         ]);
         var comparison = body.GetProperty("wetVsDry");
         Names(comparison).ShouldBe(["racesWithoutConditions", "wet", "dry"]);

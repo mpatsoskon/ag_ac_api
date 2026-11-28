@@ -15,13 +15,9 @@ public static class OpenF1Registration
         services.AddOptions<OpenF1Options>().Bind(configuration.GetSection(OpenF1Options.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
 
-        // AddExternalApi needs the policy at registration, before IOptions exists; the bound options above still validate these values at startup.
-        var openF1 = configuration.GetSection(OpenF1Options.SectionName).Get<OpenF1Options>() ?? new OpenF1Options();
-        var sources = configuration.GetSection(SourcesOptions.SectionName).Get<SourcesOptions>() ?? new SourcesOptions();
-
         services.AddExternalApi(
             ApiNames.OpenF1,
-            openF1.ToPolicy(sources),
+            ConfiguredPolicy.Read<OpenF1Options>(configuration, OpenF1Options.SectionName),
             (sp, client) => client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<OpenF1Options>>().Value.BaseUrl),
             classifier: _ => new OpenF1ClassificationHandler());
         services.AddSingleton(sp => new OpenF1Sessions(

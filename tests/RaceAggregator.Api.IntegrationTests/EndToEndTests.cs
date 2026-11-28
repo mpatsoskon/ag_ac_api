@@ -74,6 +74,24 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Weather_from_open_meteo_reaches_the_races()
+    {
+        await using var app = factory.WithNetwork(new SampleHandler("e2e"));
+        var client = await app.CreateClientAs("demo");
+
+        var body = await client.GetFromJsonAsync<JsonElement>(Season2024, TestContext.Current.CancellationToken);
+
+        body.GetProperty("sources").EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "weather").GetRawText()
+            .ShouldBe("""{"section":"weather","provider":"open-meteo","origin":null,"status":"ok","detail":null}""");
+        var saoPaulo = body.GetProperty("items").EnumerateArray().First().GetProperty("weather");
+        saoPaulo.GetProperty("precipitationMm").GetDouble().ShouldBeGreaterThan(0);
+        saoPaulo.GetProperty("temperatureC").GetDouble().ShouldBeGreaterThan(0);
+        saoPaulo.GetProperty("maxWindKmh").GetDouble().ShouldBeGreaterThan(0);
+        saoPaulo.GetProperty("maxGustKmh").GetDouble().ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task Concurrent_cold_requests_make_one_upstream_call_per_key()
     {
         var coldLoadCalls = await ColdLoadCallsAsync();

@@ -6,6 +6,7 @@ using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Http;
 using RaceAggregator.Infrastructure.Jolpica;
 using RaceAggregator.Infrastructure.OpenF1;
+using RaceAggregator.Infrastructure.OpenMeteo;
 using RaceAggregator.Infrastructure.Statistics;
 
 namespace RaceAggregator.Infrastructure;
@@ -19,6 +20,7 @@ public static class DependencyInjection
             .ValidateDataAnnotations().ValidateOnStart();
         services.AddJolpica(configuration);
         services.AddOpenF1(configuration);
+        services.AddOpenMeteo(configuration);
         services.AddCaching(configuration);
         services.AddStatistics(configuration);
         return services;

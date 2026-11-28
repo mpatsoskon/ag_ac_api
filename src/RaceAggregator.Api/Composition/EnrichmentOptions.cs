@@ -8,4 +8,7 @@ public sealed class EnrichmentOptions
 
     [Range(1, 600)]
     public int TrackTimeLimitSeconds { get; set; } = 30;
+
+    [Range(1, 600)]
+    public int WeatherTimeLimitSeconds { get; set; } = 30;
 }

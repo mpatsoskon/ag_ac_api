@@ -9,11 +9,7 @@ public sealed class CachedRaceResults(
     HybridCache cache,
     CacheOptions options) : IRaceResultsSource
 {
-    private readonly HybridCacheEntryOptions _entry = new()
-    {
-        Expiration = TimeSpan.FromDays(options.DefaultTtlDays),
-        LocalCacheExpiration = TimeSpan.FromDays(options.DefaultTtlDays),
-    };
+    private readonly HybridCacheEntryOptions _entry = options.CreateDefaultEntry();
 
     // A failing factory throws through GetOrCreateAsync, so nothing is stored for it.
     public async Task<Season> GetSeasonAsync(int season, CancellationToken ct) =>

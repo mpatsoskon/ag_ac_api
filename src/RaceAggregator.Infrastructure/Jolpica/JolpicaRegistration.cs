@@ -10,18 +10,24 @@ public static class JolpicaRegistration
 {
     public static IServiceCollection AddJolpica(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<SourcesOptions>().Bind(configuration.GetSection(SourcesOptions.SectionName))
-            .ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<JolpicaOptions>().Bind(configuration.GetSection(JolpicaOptions.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
 
-        services.AddSingleton(new ExternalApiName(ApiNames.Jolpica));
-        services.AddHttpClient(ApiNames.Jolpica, (sp, client) =>
-        {
-            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<JolpicaOptions>>().Value.BaseUrl);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                sp.GetRequiredService<IOptions<SourcesOptions>>().Value.UserAgent);
-        });
+        // AddExternalApi needs the policy at registration, before IOptions exists; the bound options above still validate these values at startup.
+        var jolpica = configuration.GetSection(JolpicaOptions.SectionName).Get<JolpicaOptions>() ?? new JolpicaOptions();
+        var sources = configuration.GetSection(SourcesOptions.SectionName).Get<SourcesOptions>() ?? new SourcesOptions();
+        var policy = new ExternalApiPolicy(
+            TimeSpan.FromSeconds(jolpica.AttemptTimeoutSeconds),
+            TimeSpan.FromSeconds(jolpica.TotalTimeoutSeconds),
+            jolpica.MaxRetries,
+            TimeSpan.FromMilliseconds(sources.Retry.BaseDelayMs),
+            TimeSpan.FromSeconds(sources.Retry.MaxRetryAfterSeconds),
+            jolpica.RateLimit.ToSettings(),
+            MaxInFlight: null,
+            sources.CircuitBreaker.ToSettings());
+
+        services.AddExternalApi(ApiNames.Jolpica, policy, (sp, client) =>
+            client.BaseAddress = new Uri(sp.GetRequiredService<IOptions<JolpicaOptions>>().Value.BaseUrl));
         services.AddKeyedSingleton<IRaceResultsSource, JolpicaRaceResults>(ApiNames.Jolpica);
         return services;
     }

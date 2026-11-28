@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.Options;
+using RaceAggregator.Infrastructure.Http;
 
 namespace RaceAggregator.Infrastructure.Jolpica;
 
@@ -20,24 +21,9 @@ public sealed class JolpicaOptions
     [Range(1, 600)]
     public int TotalTimeoutSeconds { get; set; } = 30;
 
-    [Range(0, 10)]
+    [Range(1, 10)]
     public int MaxRetries { get; set; } = 2;
 
     [ValidateObjectMembers]
-    public JolpicaRateLimitOptions RateLimit { get; set; } = new();
-}
-
-public sealed class JolpicaRateLimitOptions
-{
-    [Range(1, 1000)]
-    public int TokenLimit { get; set; } = 3;
-
-    [Range(1, 1000)]
-    public int TokensPerPeriod { get; set; } = 1;
-
-    [Range(0.1, 3600)]
-    public double PeriodSeconds { get; set; } = 2;
-
-    [Range(0, 10_000)]
-    public int QueueLimit { get; set; } = 20;
+    public RateLimitOptions RateLimit { get; set; } = new() { TokenLimit = 3, TokensPerPeriod = 1, PeriodSeconds = 2, QueueLimit = 20 };
 }

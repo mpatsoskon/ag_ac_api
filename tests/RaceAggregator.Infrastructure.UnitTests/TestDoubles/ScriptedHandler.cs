@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Net;
 using System.Text;
 
@@ -6,7 +7,8 @@ namespace RaceAggregator.Infrastructure.UnitTests.TestDoubles;
 /// <summary>
 /// Answers requests from routes (matched on the path and query) or from a queue that serves any request.
 /// An outcome is an <see cref="HttpStatusCode"/>, an <see cref="Exception"/>, a (status, sample file) tuple,
-/// or a <c>Func&lt;HttpResponseMessage&gt;</c> for responses that need headers.
+/// a <c>Func&lt;HttpResponseMessage&gt;</c> for responses that need headers, or a <see cref="Pipe"/>:
+/// a 200 whose body ends only when the test completes the pipe's writer.
 /// </summary>
 public sealed class ScriptedHandler : HttpMessageHandler
 {
@@ -58,6 +60,7 @@ public sealed class ScriptedHandler : HttpMessageHandler
             Content = new StringContent(SampleFiles.Read(sample), Encoding.UTF8, "application/json"),
         },
         Func<HttpResponseMessage> factory => factory(),
+        Pipe body => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body.Reader.AsStream()) },
         _ => throw new InvalidOperationException($"Unsupported outcome {outcome.GetType()}"),
     };
 }

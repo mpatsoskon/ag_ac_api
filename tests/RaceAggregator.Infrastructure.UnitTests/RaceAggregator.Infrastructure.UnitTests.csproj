@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Samples/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\RaceAggregator.Api\appsettings.json" Link="Defaults\appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RaceAggregator.Infrastructure\RaceAggregator.Infrastructure.csproj" />

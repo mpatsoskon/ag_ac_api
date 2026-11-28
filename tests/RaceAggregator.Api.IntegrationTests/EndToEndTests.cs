@@ -1,5 +1,7 @@
 using System.Net;
+using System.Text.Json;
 using RaceAggregator.Api.IntegrationTests.TestDoubles;
+using RaceAggregator.Infrastructure.Http;
 using Shouldly;
 
 namespace RaceAggregator.Api.IntegrationTests;
@@ -41,6 +43,7 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
         cold.StatusCode.ShouldBe(HttpStatusCode.OK);
         repeat.StatusCode.ShouldBe(HttpStatusCode.OK);
         callsAfterCold.ShouldBeGreaterThan(0);
+        JolpicaRequests(statisticsAfterCold).ShouldBe(callsAfterCold);
         network.Calls.ShouldBe(callsAfterCold);
         (await admin.GetStringAsync("/api/statistics", TestContext.Current.CancellationToken))
             .ShouldBe(statisticsAfterCold);
@@ -89,5 +92,13 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         (await requestB).StatusCode.ShouldBe(HttpStatusCode.OK);
         network.Calls.ShouldBe(coldLoadCalls);
+    }
+
+    private static long JolpicaRequests(string statistics)
+    {
+        using var json = JsonDocument.Parse(statistics);
+        return json.RootElement.GetProperty("apis").EnumerateArray()
+            .Single(api => api.GetProperty("name").GetString() == ApiNames.Jolpica)
+            .GetProperty("totalRequests").GetInt64();
     }
 }

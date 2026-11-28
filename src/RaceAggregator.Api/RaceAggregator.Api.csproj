@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>62e63f93-0811-4d4c-a247-f9e977af2a3d</UserSecretsId>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\RaceAggregator.Application\RaceAggregator.Application.csproj" />
     <ProjectReference Include="..\RaceAggregator.Infrastructure\RaceAggregator.Infrastructure.csproj" />

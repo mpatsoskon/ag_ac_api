@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using RaceAggregator.Infrastructure.Http;
@@ -14,8 +15,12 @@ public class StatisticsEndpointTests(ApiFactory factory) : IClassFixture<ApiFact
         var demo = await factory.CreateClientAs("demo");
         var admin = await factory.CreateClientAs("admin");
 
-        (await demo.GetAsync("/api/statistics", TestContext.Current.CancellationToken))
-            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var forbidden = await demo.GetAsync("/api/statistics", TestContext.Current.CancellationToken);
+        forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        forbidden.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        var body = await forbidden.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("status").GetInt32().ShouldBe(403);
+        body.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
         (await admin.GetAsync("/api/statistics", TestContext.Current.CancellationToken))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }

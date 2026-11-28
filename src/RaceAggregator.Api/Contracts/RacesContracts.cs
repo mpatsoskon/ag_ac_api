@@ -52,8 +52,8 @@ public sealed record RaceItem(
         return new RaceItem(
             race.Round,
             race.Name,
-            ContractTime(record.Window.Start),
-            ContractTime(race.ScheduledStart),
+            ContractValues.Time(record.Window.Start),
+            ContractValues.Time(race.ScheduledStart),
             new CircuitResponse(race.Circuit.Name, race.Circuit.Locality, race.Circuit.Country),
             summary.Winner is { } winner
                 ? new WinnerResponse(winner.Driver.Code, winner.Driver.Name, winner.Team, summary.WinnerEffectiveGrid)
@@ -63,14 +63,14 @@ public sealed record RaceItem(
                 ? new BiggestGainResponse(gain.Result.Driver.Code, gain.Result.Driver.Name, gain.EffectiveGrid,
                     gain.Result.Position!.Value, gain.Gained)
                 : null,
-            Round2(summary.AveragePlacesMoved),
+            ContractValues.Round2(summary.AveragePlacesMoved),
             summary.Retirements,
             record.Track is { } track
-                ? new TrackResponse(Round2(track.RainShare), track.SafetyCars, track.VirtualSafetyCars, track.RedFlags)
+                ? new TrackResponse(ContractValues.Round2(track.RainShare), track.SafetyCars, track.VirtualSafetyCars, track.RedFlags)
                 : null,
             record.Weather is { } weather
-                ? new WeatherResponse(Round2(weather.TemperatureC), Round2(weather.PrecipitationMm),
-                    Round2(weather.MaxWindKmh), Round2(weather.MaxGustKmh))
+                ? new WeatherResponse(ContractValues.Round2(weather.TemperatureC), ContractValues.Round2(weather.PrecipitationMm),
+                    ContractValues.Round2(weather.MaxWindKmh), ContractValues.Round2(weather.MaxGustKmh))
                 : null,
             record.Conditions is { } conditions
                 ? new ConditionsResponse(conditions.Value, conditions.Basis, conditions.TrackSensor, conditions.WeatherModel)
@@ -79,16 +79,6 @@ public sealed record RaceItem(
                 ? new ArticleResponse(article.Title, article.Summary, article.Url, article.ThumbnailUrl)
                 : null);
     }
-
-    // Whole seconds in UTC, which System.Text.Json writes as e.g. 2024-11-03T15:49:58Z.
-    private static DateTime ContractTime(DateTimeOffset value)
-    {
-        var ticks = value.UtcTicks + TimeSpan.TicksPerSecond / 2;
-        return new DateTime(ticks - ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
-    }
-
-    private static double? Round2(double? value) =>
-        value is null ? null : Math.Round(value.Value, 2, MidpointRounding.AwayFromZero);
 }
 
 public sealed record CircuitResponse(string Name, string Locality, string Country);

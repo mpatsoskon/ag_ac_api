@@ -35,7 +35,7 @@ The sources:
 | At least three APIs fetched simultaneously | `src/RaceAggregator.Application/Seasons/SeasonLoader.cs` | `SeasonLoaderTests` | (coming, with the enrichers) |
 | An endpoint returning the aggregated data | `src/RaceAggregator.Api/Endpoints/RacesEndpoints.cs` | `RacesEndpointTests`, `EndToEndTests` | `GET /api/races?season=2024` |
 | Filtering and sorting by date, relevance and category | `src/RaceAggregator.Application/Races` | `RacesRequestParserTests`, `RaceListingTests` | `GET /api/races?season=2024&from=2024-10-01&sort=-winnerGrid`; relevance search (coming) |
-| Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors` | `FallbackRaceResultsTests`, `RacesEndpointTests` | `GET /api/races?season=abc` gives `400`; retries, the circuit breaker and the OpenF1 fallback (coming) |
+| Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors`, `src/RaceAggregator.Infrastructure/Http` | `FallbackRaceResultsTests`, `RacesEndpointTests`, `PipelineTests` | `GET /api/races?season=abc` gives `400`; provider calls go through retries with backoff, a circuit breaker per API and a shared rate limiter per API; the OpenF1 fallback (coming) |
 | Unit tests | `tests/` | | `dotnet test` |
 | Documentation | this README | | |
 | Caching; performance optimisations | `src/RaceAggregator.Infrastructure/Caching` | `CachedAdaptersTests`, `EndToEndTests` | repeat `GET /api/races?season=2024` |

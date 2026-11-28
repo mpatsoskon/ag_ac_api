@@ -32,6 +32,8 @@ public static class ExternalApiRegistration
         var client = services
             .AddHttpClient(apiName, (sp, http) =>
             {
+                // The pipeline's total timeout is the only bound: HttpClient's 100 s default would cut a longer one short, unclassified.
+                http.Timeout = Timeout.InfiniteTimeSpan;
                 http.DefaultRequestHeaders.UserAgent.ParseAdd(sp.GetRequiredService<IOptions<SourcesOptions>>().Value.UserAgent);
                 configureClient(sp, http);
             })

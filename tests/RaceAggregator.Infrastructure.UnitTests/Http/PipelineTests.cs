@@ -208,6 +208,20 @@ public sealed class PipelineTests : IDisposable
     }
 
     [Fact]
+    public void Named_clients_leave_the_timeout_to_the_pipeline()
+    {
+        using var services = Infrastructure();
+        var clients = services.GetRequiredService<IHttpClientFactory>();
+        var apis = services.GetServices<ExternalApiName>().Select(api => api.Value).ToList();
+
+        apis.ShouldNotBeEmpty();
+        foreach (var api in apis)
+        {
+            clients.CreateClient(api).Timeout.ShouldBe(Timeout.InfiniteTimeSpan, api);
+        }
+    }
+
+    [Fact]
     public void Attempt_longer_than_total_is_rejected()
     {
         Should.Throw<InvalidOperationException>(() => Register(Policy(attemptTimeout: TimeSpan.FromSeconds(31))))

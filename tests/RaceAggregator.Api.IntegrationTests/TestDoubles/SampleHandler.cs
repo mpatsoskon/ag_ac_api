@@ -20,6 +20,7 @@ public sealed partial class SampleHandler : HttpMessageHandler
     private readonly string? _folder;
     private readonly ITestOutputHelper? _output = TestContext.Current.TestOutputHelper;
     private readonly ConcurrentDictionary<string, Func<HttpResponseMessage>> _failedHosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _callsByHost = new(StringComparer.OrdinalIgnoreCase);
     private readonly TaskCompletionSource _requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _calls;
 
@@ -30,6 +31,8 @@ public sealed partial class SampleHandler : HttpMessageHandler
     }
 
     public int Calls => Volatile.Read(ref _calls);
+
+    public int CallsTo(string host) => _callsByHost.GetValueOrDefault(host);
 
     /// <summary>Completes when the first request arrives.</summary>
     public Task Requested => _requested.Task;
@@ -62,6 +65,7 @@ public sealed partial class SampleHandler : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _calls);
+        _callsByHost.AddOrUpdate(request.RequestUri!.Host, 1, (_, calls) => calls + 1);
         _requested.TrySetResult();
         await Hold.WaitAsync(cancellationToken);
 

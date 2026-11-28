@@ -24,7 +24,15 @@ public static class ExternalApiRegistration
         Action<IServiceProvider, HttpClient> configureClient,
         Func<IServiceProvider, DelegatingHandler>? classifier = null)
     {
-        policy.Validate();
+        try
+        {
+            policy.Validate();
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new InvalidOperationException($"The settings of the {apiName} API are invalid: {e.Message}", e);
+        }
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(new ExternalApiName(apiName));
         services.AddKeyedSingleton<RateLimiter>(apiName, (_, _) => RateLimiters.Create(policy.RateLimit, policy.MaxInFlight));

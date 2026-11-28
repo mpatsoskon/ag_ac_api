@@ -5,6 +5,7 @@ using RaceAggregator.Infrastructure.Auth;
 using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Http;
 using RaceAggregator.Infrastructure.Jolpica;
+using RaceAggregator.Infrastructure.OpenF1;
 using RaceAggregator.Infrastructure.Statistics;
 
 namespace RaceAggregator.Infrastructure;
@@ -17,6 +18,7 @@ public static class DependencyInjection
         services.AddOptions<SourcesOptions>().Bind(configuration.GetSection(SourcesOptions.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
         services.AddJolpica(configuration);
+        services.AddOpenF1(configuration);
         services.AddCaching(configuration);
         services.AddStatistics(configuration);
         return services;

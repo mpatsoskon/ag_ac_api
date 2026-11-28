@@ -56,8 +56,12 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Names(body).ShouldBe(["season", "sources", "wetVsDry", "page", "pageSize", "totalItems", "totalPages", "items"]);
         body.GetProperty("season").GetInt32().ShouldBe(2024);
-        body.GetProperty("sources").EnumerateArray().ShouldHaveSingleItem().GetRawText()
-            .ShouldBe("""{"section":"races","provider":"jolpica","origin":"primary","status":"ok","detail":null}""");
+        // The network fake has no OpenF1 sample, so the track section is unavailable while the races still arrive.
+        body.GetProperty("sources").EnumerateArray().Select(source => source.GetRawText()).ShouldBe(
+        [
+            """{"section":"races","provider":"jolpica","origin":"primary","status":"ok","detail":null}""",
+            """{"section":"track","provider":"openf1","origin":null,"status":"unavailable","detail":"provider error"}""",
+        ]);
         var comparison = body.GetProperty("wetVsDry");
         Names(comparison).ShouldBe(["racesWithoutConditions", "wet", "dry"]);
         comparison.GetProperty("racesWithoutConditions").GetInt32().ShouldBe(1);
@@ -183,6 +187,8 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
     [InlineData("Conditions:MinWindowMinutes", "0")]
     [InlineData("Conditions:DefaultRaceMinutes", "0")]
     [InlineData("Conditions:SmallSampleBelow", "0")]
+    [InlineData("Sources:OpenF1:FirstSeason", "2017")]
+    [InlineData("Enrichment:TrackTimeLimitSeconds", "0")]
     public void Nonsense_settings_fail_to_start(string key, string value)
     {
         using var broken = factory.WithSettings(new Dictionary<string, string?> { [key] = value });

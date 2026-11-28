@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using RaceAggregator.Api.IntegrationTests.TestDoubles;
 using RaceAggregator.Infrastructure.Http;
@@ -37,18 +38,39 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         var cold = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
         var callsAfterCold = network.Calls;
+        var jolpicaCallsAfterCold = network.CallsTo("api.jolpi.ca");
         var statisticsAfterCold = await admin.GetStringAsync("/api/statistics", TestContext.Current.CancellationToken);
         var repeat = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
 
         cold.StatusCode.ShouldBe(HttpStatusCode.OK);
         repeat.StatusCode.ShouldBe(HttpStatusCode.OK);
         callsAfterCold.ShouldBeGreaterThan(0);
-        JolpicaRequests(statisticsAfterCold).ShouldBe(callsAfterCold);
+        JolpicaRequests(statisticsAfterCold).ShouldBe(jolpicaCallsAfterCold);
         network.Calls.ShouldBe(callsAfterCold);
         (await admin.GetStringAsync("/api/statistics", TestContext.Current.CancellationToken))
             .ShouldBe(statisticsAfterCold);
         (await repeat.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
             .ShouldBe(await cold.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Track_data_from_openf1_reaches_both_races()
+    {
+        await using var app = factory.WithNetwork(new SampleHandler("e2e"));
+        var client = await app.CreateClientAs("demo");
+
+        var body = await client.GetFromJsonAsync<JsonElement>(Season2024, TestContext.Current.CancellationToken);
+
+        body.GetProperty("sources").EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "track").GetRawText()
+            .ShouldBe("""{"section":"track","provider":"openf1","origin":null,"status":"ok","detail":null}""");
+        var items = body.GetProperty("items").EnumerateArray().ToList();
+        items.Select(item => item.GetProperty("round").GetInt32()).ShouldBe([21, 22]);
+        // São Paulo: rain in 97 of the 127 readings inside the race window, two safety cars, one virtual, one red flag.
+        items[0].GetProperty("track").GetRawText()
+            .ShouldBe("""{"rainShare":0.76,"safetyCars":2,"virtualSafetyCars":1,"redFlags":1}""");
+        items[1].GetProperty("track").GetRawText()
+            .ShouldBe("""{"rainShare":0,"safetyCars":0,"virtualSafetyCars":0,"redFlags":0}""");
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Sources;
@@ -109,16 +108,5 @@ public sealed class CachedAdaptersTests
         await Task.WhenAll(calls);
 
         inner.Calls.ShouldBe(1);
-    }
-
-    [Fact]
-    public void AddCaching_requires_the_first_openf1_season()
-    {
-        var missing = new ConfigurationBuilder().Build();
-        var outOfRange = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Sources:OpenF1:FirstSeason"] = "1999" }).Build();
-
-        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddCaching(missing));
-        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddCaching(outOfRange));
     }
 }

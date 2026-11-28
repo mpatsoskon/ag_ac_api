@@ -11,6 +11,7 @@ using RaceAggregator.Domain.Races;
 using RaceAggregator.Domain.Track;
 using RaceAggregator.Domain.Weather;
 using RaceAggregator.Infrastructure.Caching;
+using RaceAggregator.Infrastructure.OpenF1;
 
 namespace RaceAggregator.Infrastructure.UnitTests.Caching;
 
@@ -53,6 +54,8 @@ public sealed class SerializationRoundTripTests
         { "missing article", new Optional<Article>(null) },
         { "titles", new CachedItems<string>(["a", "b"]) },
         { "no titles", new CachedItems<string>([]) },
+        { "sessions", new CachedItems<OpenF1Session>([new OpenF1Session(9636, 1249, "Race", Start, Start.AddHours(2), false, "São Paulo", "Brazil", "Interlagos")]) },
+        { "no sessions", new CachedItems<OpenF1Session>([]) },
     };
 
     private static byte[] Serialize<T>(T value)

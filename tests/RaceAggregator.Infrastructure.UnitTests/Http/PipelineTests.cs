@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -11,6 +12,8 @@ using Polly.Timeout;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Application.Statistics;
 using RaceAggregator.Infrastructure.Http;
+using RaceAggregator.Infrastructure.Jolpica;
+using RaceAggregator.Infrastructure.OpenF1;
 using RaceAggregator.Infrastructure.UnitTests.TestDoubles;
 
 namespace RaceAggregator.Infrastructure.UnitTests.Http;
@@ -243,6 +246,25 @@ public sealed class PipelineTests : IDisposable
     }
 
     [Fact]
+    public void Policy_errors_name_the_api()
+    {
+        Should.Throw<InvalidOperationException>(() => Register(Policy(attemptTimeout: TimeSpan.FromSeconds(31))))
+            .Message.ShouldContain(Api);
+    }
+
+    [Fact]
+    public void Default_settings_give_the_documented_policies()
+    {
+        var settings = DefaultSettings.Load();
+        var sources = settings.GetSection(SourcesOptions.SectionName).Get<SourcesOptions>()!;
+
+        settings.GetSection(JolpicaOptions.SectionName).Get<JolpicaOptions>()!.ToPolicy(sources)
+            .ShouldBe(Documented(TimeSpan.FromSeconds(8), new RateLimitSettings(3, 1, 2, 20)));
+        settings.GetSection(OpenF1Options.SectionName).Get<OpenF1Options>()!.ToPolicy(sources)
+            .ShouldBe(Documented(TimeSpan.FromSeconds(10), new RateLimitSettings(2, 1, 2.3, 10)));
+    }
+
+    [Fact]
     public void User_agent_placeholder_fails_validation()
     {
         using var services = Infrastructure(("Sources:UserAgent", "RaceAggregator/1.0 (+https://github.com/OWNER/ag_ac_api)"));
@@ -282,6 +304,21 @@ public sealed class PipelineTests : IDisposable
                 MinimumThroughput: 5,
                 SamplingDuration: samplingDuration ?? TimeSpan.FromSeconds(30),
                 BreakDuration: TimeSpan.FromSeconds(30)));
+
+    // The default settings Jolpica and OpenF1 have in common.
+    private static ExternalApiPolicy Documented(TimeSpan attemptTimeout, RateLimitSettings rateLimit) => new(
+        AttemptTimeout: attemptTimeout,
+        TotalTimeout: TimeSpan.FromSeconds(30),
+        MaxRetries: 2,
+        RetryBaseDelay: TimeSpan.FromSeconds(1),
+        MaxRetryAfter: TimeSpan.FromSeconds(5),
+        RateLimit: rateLimit,
+        MaxInFlight: null,
+        Breaker: new CircuitBreakerSettings(
+            FailureRatio: 0.5,
+            MinimumThroughput: 5,
+            SamplingDuration: TimeSpan.FromSeconds(30),
+            BreakDuration: TimeSpan.FromSeconds(30)));
 
     private static Func<HttpResponseMessage> Status429(int retryAfterSeconds) => () => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
     {

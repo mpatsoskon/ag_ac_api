@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. Track data, weather, the wet or dry verdict, articles, search, the wet-versus-dry comparison, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags), and with it the wet or dry verdict and the wet-versus-dry comparison. Weather, articles, search, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 
@@ -96,7 +96,7 @@ You need the .NET 10 SDK. Run these from the repository root.
    Invoke-RestMethod -Uri "http://localhost:5080/api/races?season=2024" -Headers @{ Authorization = "Bearer $TOKEN" } | ConvertTo-Json -Depth 8
    ```
 
-The first request for a season fetches it from Jolpica, which takes a second or two. A repeat comes from the cache in a few milliseconds.
+The first request for a season fetches it from Jolpica and, for seasons from 2023, from OpenF1. That takes about 5 to 10 seconds, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
 
 ## Guided tour (coming)
 
@@ -153,6 +153,7 @@ In Development, two demo users exist. They are for local use only; a real deploy
 What counts as a request:
 
 - Every outbound HTTP attempt counts, retries included. A non-success response counts as failed.
+- OpenF1's `404` with "No results found." counts as a success: it is an empty answer, not an error.
 - An attempt that was cancelled counts as failed, with its duration, like a timeout. Telling a client that disconnected from a time limit running out would mean passing the caller's token through every handler, which this traffic does not justify.
 - A cache hit is not a request, because nothing is sent.
 

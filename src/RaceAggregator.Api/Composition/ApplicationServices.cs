@@ -5,16 +5,23 @@ using RaceAggregator.Application.Seasons;
 using RaceAggregator.Domain.Conditions;
 using RaceAggregator.Domain.Records;
 using RaceAggregator.Domain.Windows;
+using RaceAggregator.Infrastructure.OpenF1;
 
 namespace RaceAggregator.Api.Composition;
 
 public static class ApplicationServices
 {
+    // São Paulo 2024 started 90 minutes before Jolpica's time and Las Vegas 2024's Jolpica date is a day off;
+    // races are at least a week apart, so 48 hours never reaches another race's session.
+    private static readonly TimeSpan TrackMatchTolerance = TimeSpan.FromHours(48);
+
     public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<SeasonsOptions>().Bind(configuration.GetSection(SeasonsOptions.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<ConditionsOptions>().Bind(configuration.GetSection(ConditionsOptions.SectionName))
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<EnrichmentOptions>().Bind(configuration.GetSection(EnrichmentOptions.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);
@@ -30,6 +37,11 @@ public static class ApplicationServices
                     TimeSpan.FromMinutes(conditions.DefaultRaceMinutes)),
                 new ConditionsThresholds(conditions.TrackWetMinShare, conditions.ModelWetMinMm));
         });
+        services.AddSingleton(sp => new TrackSettings(
+            sp.GetRequiredService<IOptions<OpenF1Options>>().Value.FirstSeason,
+            TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<EnrichmentOptions>>().Value.TrackTimeLimitSeconds),
+            TrackMatchTolerance));
+        services.AddSingleton<IRaceEnricher, TrackEnricher>();
         services.AddSingleton<SeasonLoader>();
         services.AddSingleton<GetRacesHandler>();
         return services;

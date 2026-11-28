@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Sources;
@@ -12,6 +13,36 @@ public sealed class CachedAdaptersTests
 
     private static HybridCache NewCache() =>
         new ServiceCollection().AddHybridCache().Services.BuildServiceProvider().GetRequiredService<HybridCache>();
+
+    // Counts a caller only once HybridCache has returned its pending task, so the count proves the
+    // caller is registered on the in-flight entry.
+    private sealed class EntryCountingCache(HybridCache inner) : HybridCache
+    {
+        private int _entered;
+
+        public int Entered => Volatile.Read(ref _entered);
+
+        public override ValueTask<T> GetOrCreateAsync<TState, T>(
+            string key, TState state, Func<TState, CancellationToken, ValueTask<T>> factory,
+            HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null,
+            CancellationToken cancellationToken = default)
+        {
+            var pending = inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
+            Interlocked.Increment(ref _entered);
+            return pending;
+        }
+
+        public override ValueTask SetAsync<T>(
+            string key, T value, HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null,
+            CancellationToken cancellationToken = default) =>
+            inner.SetAsync(key, value, options, tags, cancellationToken);
+
+        public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.RemoveAsync(key, cancellationToken);
+
+        public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default) =>
+            inner.RemoveByTagAsync(tag, cancellationToken);
+    }
 
     private sealed class CountingSource(Func<int, Task<Season>> script) : IRaceResultsSource
     {
@@ -66,14 +97,28 @@ public sealed class CachedAdaptersTests
             await gate.Task;
             return Empty(year);
         });
-        var cached = new CachedRaceResults(inner, "jolpica", NewCache(), Options);
+        var cache = new EntryCountingCache(NewCache());
+        var cached = new CachedRaceResults(inner, "jolpica", cache, Options);
 
         var calls = Enumerable.Range(0, 10)
             .Select(_ => cached.GetSeasonAsync(2024, TestContext.Current.CancellationToken))
             .ToArray();
+        cache.Entered.ShouldBe(10);
+        calls.ShouldAllBe(call => !call.IsCompleted);
         gate.SetResult();
         await Task.WhenAll(calls);
 
         inner.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AddCaching_requires_the_first_openf1_season()
+    {
+        var missing = new ConfigurationBuilder().Build();
+        var outOfRange = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Sources:OpenF1:FirstSeason"] = "1999" }).Build();
+
+        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddCaching(missing));
+        Should.Throw<InvalidOperationException>(() => new ServiceCollection().AddCaching(outOfRange));
     }
 }

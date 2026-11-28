@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-off" />

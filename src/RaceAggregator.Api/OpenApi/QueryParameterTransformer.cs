@@ -6,8 +6,8 @@ using RaceAggregator.Application.Races;
 namespace RaceAggregator.Api.OpenApi;
 
 /// <summary>
-/// Lists the allowed values of the string parameters that the handler validates, and types the numeric ones as
-/// plain integers; ASP.NET Core describes a number as <c>["integer","string"]</c> with a pattern.
+/// Lists the allowed values of the string parameters that the handler validates, marks the season as required, and
+/// types the numeric ones as plain integers; ASP.NET Core describes a number as <c>["integer","string"]</c> with a pattern.
 /// </summary>
 public sealed class QueryParameterTransformer : IOpenApiOperationTransformer
 {
@@ -37,6 +37,12 @@ public sealed class QueryParameterTransformer : IOpenApiOperationTransformer
                     schema.Type = JsonSchemaType.Integer;
                     schema.Pattern = null;
                     break;
+            }
+
+            // The contract keeps season nullable so that the parser reports a missing one with the other errors.
+            if (parameter is OpenApiParameter { Name: "season" } season)
+            {
+                season.Required = true;
             }
         }
 

@@ -208,6 +208,10 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
             .ToDictionary(parameter => parameter.GetProperty("name").GetString()!);
         parameters.Keys.ShouldBe(["season", "conditions", "winner", "from", "to", "q", "sort", "page", "pageSize"]);
         parameters.Values.ShouldAllBe(parameter => !string.IsNullOrWhiteSpace(parameter.GetProperty("description").GetString()));
+        parameters
+            .Where(parameter => parameter.Value.TryGetProperty("required", out var required) && required.GetBoolean())
+            .Select(parameter => parameter.Key)
+            .ShouldBe(["season"]);
         foreach (var integer in new[] { "season", "page", "pageSize" })
         {
             var schema = parameters[integer].GetProperty("schema");

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Extensions.Caching.Hybrid;
+using RaceAggregator.Application.Sources;
 using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Http;
 
@@ -34,11 +35,16 @@ public sealed class OpenF1Sessions(IHttpClientFactory http, HybridCache cache, C
         return cached.Items;
     }
 
+    internal static bool IsRace(OpenF1Session session) => session.SessionName == "Race" && !session.IsCancelled;
+
+    // Only completed seasons are requested, so a season without a held race is a fault upstream; failing keeps it out of the cache.
+    internal static SourceUnavailableException EmptySeason() => new(ApiNames.OpenF1, SourceFailure.ProviderError, "empty season");
+
     private async Task<ImmutableArray<OpenF1Session>> FetchAsync(int season, CancellationToken ct)
     {
         var rows = await http.CreateClient(ApiNames.OpenF1).GetJsonAsync<List<OpenF1SessionRow>>(
             string.Create(CultureInfo.InvariantCulture, $"sessions?year={season}"), ApiNames.OpenF1, ct);
-        return [.. rows.Select(row => new OpenF1Session(
+        ImmutableArray<OpenF1Session> sessions = [.. rows.Select(row => new OpenF1Session(
             row.SessionKey,
             row.MeetingKey,
             row.SessionName ?? "",
@@ -48,5 +54,6 @@ public sealed class OpenF1Sessions(IHttpClientFactory http, HybridCache cache, C
             row.Location ?? "",
             row.CountryName ?? "",
             row.CircuitShortName ?? ""))];
+        return sessions.Any(IsRace) ? sessions : throw EmptySeason();
     }
 }

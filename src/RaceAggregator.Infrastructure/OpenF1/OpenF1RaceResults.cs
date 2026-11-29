@@ -14,10 +14,6 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
     public async Task<Season> GetSeasonAsync(int season, CancellationToken ct)
     {
         var all = await sessions.GetAsync(season, ct);
-        if (!all.Any(IsRace))
-        {
-            throw EmptySeason();
-        }
 
         // Keys are not in date order, so each range runs from the season's lowest key to its highest;
         // the rows of other sessions and meetings are dropped by key.
@@ -44,14 +40,14 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
 
         // OpenF1 still lists called-off races; dropping them before numbering keeps the rounds in step with Jolpica's.
         var held = all
-            .Where(session => IsRace(session)
+            .Where(session => OpenF1Sessions.IsRace(session)
                 && !meetings[session.MeetingKey].Any(meeting => meeting.IsCancelled)
                 && results[session.SessionKey].Any())
             .OrderBy(session => session.DateStart)
             .ToList();
         if (held.Count == 0)
         {
-            throw EmptySeason();
+            throw OpenF1Sessions.EmptySeason();
         }
 
         return new Season(season, [.. held.Select((race, index) => MapRace(race, index + 1))]);
@@ -98,11 +94,6 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
                 row.NumberOfLaps ?? 0);
         }
     }
-
-    private static bool IsRace(OpenF1Session session) => session.SessionName == "Race" && !session.IsCancelled;
-
-    // Only completed seasons are requested, so a season without a held race is a fault upstream; failing keeps it out of the cache.
-    private static SourceUnavailableException EmptySeason() => new(ApiNames.OpenF1, SourceFailure.ProviderError, "empty season");
 
     private static string Required(string? value, string field) => value ?? throw Malformed(field);
 

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using RaceAggregator.Application.Sources;
 using RaceAggregator.Domain.Track;
 using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Http;
@@ -127,5 +128,39 @@ public class OpenF1TrackDataTests
         await new OpenF1TrackData(clients, sessions).GetSeasonAsync(2024, TestContext.Current.CancellationToken);
 
         handler.Requests.Count(r => r.RequestUri!.AbsolutePath == "/v1/sessions").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("no sessions")]
+    [InlineData("no race sessions")]
+    public async Task Season_without_a_race_session_is_a_provider_error(string answer)
+    {
+        // An empty list is how OpenF1's "No results found." reaches the adapter.
+        var sessions = JsonNode.Parse(SampleFiles.Read("openf1/sessions-2024.json"))!.AsArray();
+        sessions.RemoveAll(s => answer == "no sessions" || (string)s!["session_name"]! == "Race");
+
+        var exception = await Should.ThrowAsync<SourceUnavailableException>(() =>
+            Create(Season2024(sessions: Json(sessions.ToJsonString()))).GetSeasonAsync(2024, TestContext.Current.CancellationToken));
+
+        exception.Provider.ShouldBe(ApiNames.OpenF1);
+        exception.Failure.ShouldBe(SourceFailure.ProviderError);
+        exception.Detail.ShouldBe("empty season");
+    }
+
+    [Fact]
+    public async Task An_empty_sessions_answer_is_not_cached()
+    {
+        var answers = new Queue<string>(["[]", SampleFiles.Read("openf1/sessions-2024.json")]);
+        var handler = Season2024(sessions: (Func<HttpResponseMessage>)(() =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answers.Dequeue()) }));
+        var clients = Clients(handler);
+        var sessions = Sessions(clients);
+
+        await Should.ThrowAsync<SourceUnavailableException>(() =>
+            new OpenF1TrackData(clients, sessions).GetSeasonAsync(2024, TestContext.Current.CancellationToken));
+        var data = await new OpenF1TrackData(clients, sessions).GetSeasonAsync(2024, TestContext.Current.CancellationToken);
+
+        data.RaceSessions.Select(s => s.SessionKey).ShouldBe([9636, 9644]);
+        handler.Requests.Count(r => r.RequestUri!.AbsolutePath == "/v1/sessions").ShouldBe(2);
     }
 }

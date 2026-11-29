@@ -10,11 +10,7 @@ public sealed class OpenF1TrackData(IHttpClientFactory http, OpenF1Sessions sess
     public async Task<SeasonTrackData> GetSeasonAsync(int season, CancellationToken ct)
     {
         var all = await sessions.GetAsync(season, ct);
-        var races = all.Where(session => session.SessionName == "Race" && !session.IsCancelled).ToList();
-        if (races.Count == 0)
-        {
-            return new SeasonTrackData(season, []);
-        }
+        var races = all.Where(OpenF1Sessions.IsRace).ToList();
 
         // Session keys are not in date order, so the range runs from the season's lowest key to its highest;
         // the rows of other sessions are dropped by key.

@@ -228,11 +228,19 @@ public class OpenF1RaceResultsTests
 
     [Theory]
     [InlineData("sessions")]
+    [InlineData("race sessions")]
     [InlineData("results")]
     public async Task Season_without_a_held_race_is_a_provider_error(string empty)
     {
         // An empty results list is how OpenF1's "No results found." reaches the adapter.
-        var handler = empty == "sessions" ? Season2024(sessions: Json("[]")) : Season2024(results: Json("[]"));
+        var sessions = Rows("openf1/sessions-2024.json");
+        sessions.RemoveAll(row => (string)row!["session_name"]! == "Race");
+        var handler = empty switch
+        {
+            "sessions" => Season2024(sessions: Json("[]")),
+            "race sessions" => Season2024(sessions: Json(sessions.ToJsonString())),
+            _ => Season2024(results: Json("[]")),
+        };
 
         var exception = await Should.ThrowAsync<SourceUnavailableException>(() =>
             Create(handler).GetSeasonAsync(2024, TestContext.Current.CancellationToken));

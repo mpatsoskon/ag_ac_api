@@ -36,7 +36,8 @@ public sealed record RaceDetailsResponse(
     {
         var record = result.Record;
         var item = RaceItem.From(record);
-        var gains = record.Summary.Gains.ToDictionary(gain => gain.Result);
+        // By reference: the gains hold the results' own instances, and two equal rows from the provider would collide by value.
+        var gains = record.Summary.Gains.ToDictionary<RaceResult, PlacesGained>(gain => gain.Result, ReferenceEqualityComparer.Instance);
         return new RaceDetailsResponse(
             item.Round,
             item.Name,

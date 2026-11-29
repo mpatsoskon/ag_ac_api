@@ -176,4 +176,28 @@ public class RaceDetailsEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
         body.GetProperty("track").ValueKind.ShouldBe(JsonValueKind.Null);
         body.GetProperty("weather").ValueKind.ShouldBe(JsonValueKind.Null);
     }
+
+    [Fact]
+    public async Task A_result_row_sent_twice_still_maps()
+    {
+        var race = new Race(
+            2024, 5, "Test Grand Prix", new DateTimeOffset(2024, 6, 2, 13, 0, 0, TimeSpan.Zero), null,
+            new Circuit("Circuit", "Town", "Country", null), "2024 Test Grand Prix",
+            [
+                Result("AAA", 1, "1", 2, Outcome.Finished, "Finished"),
+                Result("AAA", 1, "1", 2, Outcome.Finished, "Finished"),
+            ]);
+        var source = Substitute.For<IRaceResultsSource>();
+        source.GetSeasonAsync(2024, Arg.Any<CancellationToken>()).Returns(new Season(2024, [race]));
+        await using var app = factory.WithServices(services => services.AddKeyedSingleton("cached-jolpica", source));
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync("/api/races/2024/5", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("classification").EnumerateArray()
+            .Select(entry => entry.GetProperty("placesGained").GetInt32())
+            .ShouldBe([1, 1]);
+    }
 }

@@ -6,6 +6,7 @@ using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Infrastructure.Http;
 using RaceAggregator.Infrastructure.OpenF1;
+using StackExchange.Redis;
 
 namespace RaceAggregator.Infrastructure.Caching;
 
@@ -19,6 +20,7 @@ public static class CachingRegistration
         services.AddOptions<CacheOptions>().Bind(configuration.GetSection(CacheOptions.SectionName))
             .ValidateDataAnnotations().ValidateOnStart();
         services.AddHybridCache();
+        AddRedisWhenConfigured(services, configuration.GetConnectionString("Redis"));
 
         services.AddKeyedSingleton<IRaceResultsSource>(CachedJolpica, (sp, _) => new CachedRaceResults(
             sp.GetRequiredKeyedService<IRaceResultsSource>(ApiNames.Jolpica),
@@ -38,5 +40,22 @@ public static class CachingRegistration
                 ApiNames.Jolpica, "Jolpica", ApiNames.OpenF1, "OpenF1",
                 sp.GetRequiredService<IOptions<OpenF1Options>>().Value.FirstSeason)));
         return services;
+    }
+
+    private static void AddRedisWhenConfigured(IServiceCollection services, string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        var redis = ConfigurationOptions.Parse(connectionString);
+        // Queued commands would make every cache miss wait about 6 s while Redis is down.
+        redis.AbortOnConnectFail = false;
+        redis.BacklogPolicy = BacklogPolicy.FailFast;
+        redis.ConnectTimeout = 1000;
+        redis.AsyncTimeout = 1000;
+        redis.SyncTimeout = 1000;
+        services.AddStackExchangeRedisCache(options => options.ConfigurationOptions = redis);
     }
 }

@@ -242,7 +242,7 @@ A fuller walkthrough, with the checklist for adding a source, is in [docs/archit
 ## Prerequisites
 
 - The .NET 10 SDK.
-- Docker, only for the optional Redis cache (coming).
+- Docker, only for the optional Redis cache.
 
 No API keys or sign-ups are needed: every data source is free and keyless.
 
@@ -259,7 +259,18 @@ This uses the `http` launch profile, so the service listens on http://localhost:
 
 The signing key comes from user-secrets, as in the quick start, or from the `Jwt__SigningKey` environment variable. It must be at least 32 bytes. If none is set, Development generates a random key at startup and logs a warning; tokens then stop working whenever the service restarts. In any other environment, a missing or short key stops the service from starting.
 
-Running with Redis (coming).
+### Running with Redis
+
+Redis is an optional second cache level behind the in-process one, so cached seasons survive a restart. Without it, nothing else changes.
+
+```bash
+docker compose up -d
+ConnectionStrings__Redis=localhost:6379 dotnet run --project src/RaceAggregator.Api
+```
+
+On PowerShell, set `$env:ConnectionStrings__Redis = "localhost:6379"` first. The setting can also go in user-secrets as `ConnectionStrings:Redis`. Stop the container with `docker compose down`.
+
+If Redis is configured but stopped, the service keeps working from the in-process cache and the providers. The Redis client fails immediately instead of queueing commands, with 1 second timeouts, so a cache miss costs no extra wait: a cold season took about 7.4 s with Redis stopped, against 7.9 s with it running. Each failed read and write is logged at Error level by HybridCache (`Cache backend read failure.` and `Cache backend write failure.`). Those lines are expected while Redis is down.
 
 ## Tokens
 
@@ -441,7 +452,7 @@ The detail loads the season through the same cache as the list, so it makes one 
 
 ### Caching
 
-- Provider calls are cached with HybridCache: an in-process cache, and Redis behind it when configured (coming). Entries live 30 days (`Cache:DefaultTtlDays`), and Wikipedia's 7 days (`Cache:WikipediaTtlDays`). A season is complete, so its results do not change.
+- Provider calls are cached with HybridCache: an in-process cache, and Redis behind it when configured. Entries live 30 days (`Cache:DefaultTtlDays`), and Wikipedia's 7 days (`Cache:WikipediaTtlDays`). A season is complete, so its results do not change.
 - What is cached: a season's results per provider, OpenF1's track data per season, Open-Meteo's weather per circuit and date range, and Wikipedia's articles, season article and searches. Keys are built with the invariant culture.
 - A failed call stores nothing, so the next request tries again.
 - A cache hit sends no request, so it does not show in `/api/statistics`.
@@ -464,7 +475,7 @@ The rate limiter sits inside the retry, so each attempt takes a token. Queued ca
 
 For results, Jolpica is tried first, and a failed season from 2023 on falls back to OpenF1: see [Fallback to OpenF1](#fallback-to-openf1) for the recipe and what changes. Every other source degrades on its own: a failed section is marked in `sources`, and the races still come back. A race whose weather failed keeps its track verdict, and one whose track data failed keeps the weather model's.
 
-To reproduce each case, use the fault-injection switch from the [Guided tour](#guided-tour): demo 2 for Jolpica and demo 3 for OpenF1. After turning the switch off, the breaker stays open for up to 30 seconds. With Redis configured (coming), a season loaded in an earlier run stays cached across restarts, so the fallback only shows for a season that is not cached.
+To reproduce each case, use the fault-injection switch from the [Guided tour](#guided-tour): demo 2 for Jolpica and demo 3 for OpenF1. After turning the switch off, the breaker stays open for up to 30 seconds. With Redis configured, a season loaded in an earlier run stays cached across restarts, so the fallback only shows for a season that is not cached.
 
 ### OpenF1's live-session lockout
 

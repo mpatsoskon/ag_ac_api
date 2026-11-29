@@ -96,11 +96,11 @@ You need the .NET 10 SDK. Run these from the repository root.
    Invoke-RestMethod -Uri "http://localhost:5080/api/races?season=2024" -Headers @{ Authorization = "Bearer $TOKEN" } | ConvertTo-Json -Depth 8
    ```
 
-The first request for a season fetches it from Jolpica, together with the season's Wikipedia article and, for seasons from 2023, OpenF1's track data. When the races arrive, it fetches each race's weather from Open-Meteo and the race articles from Wikipedia. That takes about 5 to 10 seconds, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
+The first request for a season fetches it from Jolpica, together with the season's Wikipedia article and, for seasons from 2023, OpenF1's track data. When the races arrive, it fetches each race's weather from Open-Meteo and the race articles from Wikipedia. For 2024 that took 7 to 11 seconds in our runs, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
 
 ## Guided tour
 
-Five demos, each on a season that hasn't been loaded yet, because a loaded season is served from the cache. [docs/tour.http](docs/tour.http) has the same requests, ready to run in Visual Studio, Rider or VS Code's REST Client. Set its `@token` variable first (see [Tokens](#tokens)).
+Five demos. The first four each use a season that hasn't been loaded yet, because a loaded season is served from the cache. The fifth repeats 2024 on purpose. [docs/tour.http](docs/tour.http) has the same requests, ready to run in Visual Studio, Rider or VS Code's REST Client. Set its `@token` variable first (see [Tokens](#tokens)).
 
 The timings below are what one run showed here, on a home connection. Yours will differ by a few seconds, mostly because of OpenF1's rate limit and Jolpica's response time.
 
@@ -112,7 +112,7 @@ Start the service in Development, as in the quick start. Demos 2 and 3 use the f
 
 - `Api` is `jolpica`, `openf1`, `open-meteo` or `wikipedia`.
 - `Mode` is `Latency` (every attempt waits `DelayMs` first) or `Outage` (every attempt gets a `503` without being sent).
-- Edit the file while the service runs and save it. The change applies to the next request without a restart, which would clear the cache and the statistics. A typo, such as `"Mode": "lateny"`, logs a warning and switches injection off instead of breaking the calls.
+- Edit the file while the service runs and save it. The change applies to the next request without a restart, which would clear the cache and the statistics. An invalid value, such as `"Mode": "lateny"`, logs a warning and switches injection off instead of breaking the calls. An unknown `Api` name is valid but matches no client, so nothing is injected and nothing is logged.
 - Injected faults count in `/api/statistics`, and the retries and the circuit breaker react to them as they would to a real fault.
 
 Set `Enabled` back to `false` when you are done. The file in the repository has it off.
@@ -123,7 +123,7 @@ Set `Enabled` back to `false` when you are done. The file in the repository has 
 curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2024"
 ```
 
-- Cold, it took about 8 to 11 seconds. Every `sources` entry is `ok`, with `races` from `jolpica` (`origin: primary`).
+- Cold, it took about 7 to 11 seconds. Every `sources` entry is `ok`, with `races` from `jolpica` (`origin: primary`).
 - The season has 24 races. The wet-versus-dry comparison shows 3 wet races and 21 dry ones, and the wet three are Canada, Britain and São Paulo (`?conditions=wet`).
 - The same request again took about 3 ms.
 
@@ -134,11 +134,12 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2
 
 What it showed:
 
-- It took about 16 seconds: OpenF1's rate limit spaces its nine calls about 2.3 seconds apart.
+- It took about 16 to 17 seconds: OpenF1's rate limit spaces its nine calls about 2.3 seconds apart.
 - `sources` lists `races` from `openf1` with `origin: fallback` and detail `provider error`. The season has 22 races: the cancelled Imola race is dropped.
 - The `weather` section is `unavailable` with detail `no circuit coordinates`, so each race's `weather` is `null`, and its verdict rests on the track sensor (`basis: track-sensor`).
-- `/api/statistics` shows Jolpica with failed requests: three attempts for the first call, one initial try and two retries. The log shows the breaker opening during that call.
-- Asking again within 30 seconds, `races` has detail `circuit open`, and the fallback answers at once.
+- `/api/statistics` shows Jolpica with 3 failed requests: one initial try and two retries. That is fewer than the five calls the breaker needs, so it is still closed.
+- Asking again within 30 seconds adds two more failed attempts, and the fifth opens the breaker (the log shows `OnCircuitOpened`). The next attempt meets the open circuit and is not retried. That request still returned `200` from the fallback, in about 2 seconds (two retry backoffs), with detail `circuit open`.
+- From then on, until 30 seconds have passed, a request falls back at once: the third request took about 3 ms, and Jolpica's count stayed at 5 requests, 5 failed.
 - After turning the switch off, the breaker stays open for up to 30 seconds. Requesting 2023 about 35 seconds later came from Jolpica again (`origin: primary`).
 
 `503` here would mean that both providers failed: the problem details name each failure. See [Fallback to OpenF1](#fallback-to-openf1) for what else changes.
@@ -168,17 +169,17 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2
 
 ### 5. Cold against warm, and the statistics
 
-Get an `admin` token, call `GET /api/statistics`, repeat the 2024 request from demo 1, and call it again. The counts do not change, because a cache hit sends nothing:
+Get an `admin` token, call `GET /api/statistics`, repeat the 2024 request from demo 1, and call it again. The counts do not change, because a cache hit sends nothing. Only that equality matters: the counts start at process start and include whatever the earlier demos did, failures from the outage demos included. After demo 1 alone, a fresh process shows:
 
 ```
 jolpica 5 requests, open-meteo 24, openf1 5, wikipedia 3   (before and after the repeat)
 ```
 
-Every number is the same, and `failedRequests` is 0 for all four. The 2024 load is also the baseline that the anomaly detector will compare against (coming).
+with `failedRequests` 0 for all four. The 2024 load is also the baseline that the anomaly detector will compare against (coming).
 
 ### Slowing an API down
 
-With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 requests the season added. A slower API moves its requests into the `slow` bucket. Detecting that as an anomaly is coming.
+With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 Open-Meteo requests that season sent: 22 races, plus 3 attempts that failed and were retried. A slower API moves its requests into the `slow` bucket. Detecting that as an anomaly is coming.
 
 ### The São Paulo 2024 detail and the anomaly recipe (coming)
 
@@ -304,7 +305,7 @@ What you see in `sources`: the `races` entry names OpenF1 and the fallback, with
 
 ## Endpoint reference
 
-Every endpoint except `POST /api/auth/token` needs `Authorization: Bearer <token>`. Errors are RFC 9457 problem details (`application/problem+json`) with a `traceId`. They never carry a stack trace. The OpenAPI document is at `/openapi/v1.json` and Scalar at `/scalar/v1`, both in Development only.
+Every endpoint except `POST /api/auth/token`, the OpenAPI document and Scalar needs `Authorization: Bearer <token>`. Errors are RFC 9457 problem details (`application/problem+json`) with a `traceId`. They never carry a stack trace. The OpenAPI document is at `/openapi/v1.json` and Scalar at `/scalar/v1`, both in Development only.
 
 ### `POST /api/auth/token`
 
@@ -440,7 +441,7 @@ One window per race drives the track's rain share, the safety car counts and the
 - **Length:** the race time, but at least 60 minutes (`Conditions:MinWindowMinutes`), or 120 (`Conditions:DefaultRaceMinutes`) when there is no race time.
 - `start` in the response is the window's start, and `scheduledStart` is the provider's.
 
-Scheduled times are wrong for a race that is delayed. São Paulo 2024 started at 15:49:58 UTC after an aborted start. The scheduled start was 17:00 in Jolpica's data. Belgium 2025 started at 14:19:59 UTC, 80 minutes after its scheduled 13:00.
+Scheduled times are wrong for a race that is rescheduled or delayed. São Paulo 2024 started at 15:49:58 UTC after an aborted start. The scheduled start was 17:00 in Jolpica's data. Belgium 2025 started at 14:19:59 UTC, 80 minutes after its scheduled 13:00.
 
 ### The conditions rule
 

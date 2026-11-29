@@ -18,11 +18,11 @@ Content-Type: application/json
 
 { "username": "admin", "password": "admin-pass" }
 
-### 1. Quick start: 2024, about 8 to 11 s cold and a few ms again
+### 1. Quick start: 2024, about 7 to 11 s cold and a few ms again
 GET {{host}}/api/races?season=2024
 Authorization: Bearer {{token}}
 
-### 2. Jolpica outage: 2023 comes from OpenF1 (origin: fallback), about 16 s cold
+### 2. Jolpica outage: 2023 comes from OpenF1 (origin: fallback), about 16 to 17 s cold
 # First set Diagnostics:FaultInjection in src/RaceAggregator.Api/appsettings.Development.json to
 #   { "Enabled": true, "Api": "jolpica", "Mode": "Outage", "DelayMs": 400 }
 # and save it while the service runs. Set Enabled back to false afterwards.
@@ -43,6 +43,7 @@ Authorization: Bearer {{token}}
 
 ### 5. Statistics before and after a repeat request
 # Run this, run request 1 again, then run this once more: the counts do not change.
+# The counts include whatever earlier requests did, failures from the outage demos included.
 GET {{host}}/api/statistics
 Authorization: Bearer {{adminToken}}
 

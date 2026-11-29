@@ -15,7 +15,7 @@ public sealed class QueryParameterTransformer : IOpenApiOperationTransformer
     {
         foreach (var parameter in operation.Parameters ?? [])
         {
-            if (parameter.In != ParameterLocation.Query || parameter.Schema is not OpenApiSchema schema)
+            if (parameter.In is not (ParameterLocation.Query or ParameterLocation.Path) || parameter.Schema is not OpenApiSchema schema)
             {
                 continue;
             }
@@ -33,7 +33,7 @@ public sealed class QueryParameterTransformer : IOpenApiOperationTransformer
                             .Select(value => (JsonNode)JsonValue.Create(value)),
                     ];
                     break;
-                case "season" or "page" or "pageSize":
+                case "season" or "round" or "page" or "pageSize":
                     schema.Type = JsonSchemaType.Integer;
                     schema.Pattern = null;
                     break;

@@ -32,7 +32,7 @@ public class RateLimitArithmeticTests
         if (perMinute is int m) limit.WorstCaseIn(TimeSpan.FromMinutes(1)).ShouldBeLessThanOrEqualTo(m);
     }
 
-    // The worst cases in §8.4's table: the full bucket plus every refill that falls inside the window.
+    // The default buckets of Jolpica, OpenF1, Open-Meteo and Wikipedia, in that order: the full bucket plus every refill that falls inside the window.
     [Theory]
     [InlineData(3, 1, 2.0, 4, 33)]
     [InlineData(2, 1, 2.3, 3, 29)]

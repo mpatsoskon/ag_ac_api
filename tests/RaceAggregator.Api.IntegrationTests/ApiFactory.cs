@@ -36,7 +36,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         Network = network;
     }
 
-    /// <summary>The primary handler of every external API's named client, so no test reaches a real API (§17).</summary>
+    /// <summary>The primary handler of every external API's named client, so no test reaches a real API.</summary>
     public HttpMessageHandler Network { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -77,7 +77,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
-            // Set per name: a default for every client loses to a registration's own primary handler (§17).
+            // Set per name: a default for every client loses to a registration's own primary handler, so tests would call the real APIs.
             var apis = services
                 .Where(descriptor => !descriptor.IsKeyedService)
                 .Select(descriptor => descriptor.ImplementationInstance)
@@ -100,7 +100,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     public ApiFactory WithNetwork(HttpMessageHandler network) => new(_extraSettings, _environment, _services, network);
 
-    // Mints the token through TokenIssuer so that tests of other endpoints don't spend the token endpoint's rate limit (§17).
+    // Mints the token through TokenIssuer so that tests of other endpoints don't spend the token endpoint's rate limit.
     public Task<HttpClient> CreateClientAs(string username)
     {
         var users = Services.GetRequiredService<IOptions<DemoUserOptions>>().Value.Users;

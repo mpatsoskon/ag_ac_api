@@ -121,6 +121,24 @@ public class RaceDetailsEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
     }
 
     [Fact]
+    public async Task OpenApi_lists_season_and_round_as_integers()
+    {
+        var document = await factory.CreateClient()
+            .GetFromJsonAsync<JsonElement>("/openapi/v1.json", TestContext.Current.CancellationToken);
+
+        var parameters = document.GetProperty("paths").GetProperty("/api/races/{season}/{round}").GetProperty("get")
+            .GetProperty("parameters").EnumerateArray()
+            .ToDictionary(parameter => parameter.GetProperty("name").GetString()!);
+        parameters.Keys.ShouldBe(["season", "round"]);
+        foreach (var (name, parameter) in parameters)
+        {
+            var schema = parameter.GetProperty("schema");
+            schema.GetProperty("type").GetRawText().ShouldBe("\"integer\"", name);
+            schema.TryGetProperty("pattern", out _).ShouldBeFalse(name);
+        }
+    }
+
+    [Fact]
     public async Task Classification_is_in_finishing_order_with_unclassified_drivers_last()
     {
         var race = new Race(

@@ -286,7 +286,7 @@ public sealed class PipelineTests : IDisposable
         Should.Throw<OptionsValidationException>(() => services.GetRequiredService<IOptions<SourcesOptions>>().Value);
     }
 
-    // §16's Jolpica defaults, without the retry delay.
+    // Jolpica's defaults from appsettings.json, without the retry delay.
     private static ExternalApiPolicy Policy(
         int maxRetries = 2,
         TimeSpan? attemptTimeout = null,
@@ -356,7 +356,7 @@ public sealed class PipelineTests : IDisposable
             .ConfigurePrimaryHttpMessageHandler(() => script);
         if (!realLimiter)
         {
-            // §16's bucket holds 3 tokens, and the retry and breaker tests make more attempts than that.
+            // Jolpica's default bucket holds 3 tokens, and the retry and breaker tests make more attempts than that.
             services.AddKeyedSingleton<RateLimiter>(Api, (_, _) => new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
             {
                 TokenLimit = 1000,

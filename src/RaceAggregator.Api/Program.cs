@@ -98,10 +98,18 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
         Scheme = "bearer",
         BearerFormat = "JWT"
     };
-    document.Security =
-    [
-        new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] }
-    ];
+    return Task.CompletedTask;
+}).AddOperationTransformer((operation, context, _) =>
+{
+    // The fallback policy requires a token on every endpoint that doesn't allow anonymous access.
+    if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+    {
+        operation.Security =
+        [
+            new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = [] }
+        ];
+    }
+
     return Task.CompletedTask;
 }).AddOperationTransformer<QueryParameterTransformer>());
 

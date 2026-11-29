@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using RaceAggregator.Api.Contracts;
@@ -43,7 +44,10 @@ public static class RacesEndpoints
         };
 
     private static async Task<IResult> GetRaceDetails(
-        int season, int round, GetRaceDetailsHandler handler, CancellationToken ct) =>
+        [Description("A completed season, from Seasons:Min (2007) to last year.")] int season,
+        [Description("The race's round number, 1 to 30: the same value as items[].round in the list.")] int round,
+        GetRaceDetailsHandler handler,
+        CancellationToken ct) =>
         await handler.HandleAsync(season, round, ct) switch
         {
             GetRaceDetailsResult.Ok ok => TypedResults.Ok(RaceDetailsResponse.From(ok)),

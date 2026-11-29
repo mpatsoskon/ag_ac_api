@@ -10,7 +10,7 @@ public sealed class StatisticsStoreTests
 
     private static readonly StatisticsOptions Defaults = new(new BucketThresholds(), 5);
 
-    private static InMemoryRequestStatisticsStore NewStore(TimeProvider? time = null)
+    private static InMemoryRequestStatisticsStore CreateStore(TimeProvider? time = null)
     {
         var store = new InMemoryRequestStatisticsStore(time ?? new FakeTimeProvider(), Defaults);
         store.Register(Api);
@@ -22,7 +22,7 @@ public sealed class StatisticsStoreTests
     [Fact]
     public void Parallel_recorders_lose_nothing()
     {
-        var store = NewStore();
+        var store = CreateStore();
 
         Parallel.For(0, 80_000, i =>
             store.Record(Api, TimeSpan.FromMilliseconds(i % 3 == 0 ? 50 : 150), failed: i % 10 == 0));
@@ -36,7 +36,7 @@ public sealed class StatisticsStoreTests
     [Fact]
     public async Task Snapshots_stay_consistent_under_load()
     {
-        var store = NewStore();
+        var store = CreateStore();
         using var stop = new CancellationTokenSource();
         var writers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
         {
@@ -60,7 +60,7 @@ public sealed class StatisticsStoreTests
     [Fact]
     public void Zero_requests_give_null_averages()
     {
-        var stats = Only(NewStore().GetSnapshot());
+        var stats = Only(CreateStore().GetSnapshot());
 
         stats.TotalRequests.ShouldBe(0);
         stats.AverageResponseTimeMs.ShouldBeNull();
@@ -75,7 +75,7 @@ public sealed class StatisticsStoreTests
     public void Recent_window_is_the_current_minute_plus_the_previous_five()
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-28T10:00:10Z"));
-        var store = NewStore(time);
+        var store = CreateStore(time);
         for (var i = 0; i < 20; i++)
         {
             store.Record(Api, TimeSpan.FromMilliseconds(100), failed: false);
@@ -96,7 +96,7 @@ public sealed class StatisticsStoreTests
     public void Quiet_api_shows_no_stale_minutes()
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-28T10:00:10Z"));
-        var store = NewStore(time);
+        var store = CreateStore(time);
         store.Record(Api, TimeSpan.FromMilliseconds(120), failed: false);
         store.Record(Api, TimeSpan.FromMilliseconds(80), failed: true);
 

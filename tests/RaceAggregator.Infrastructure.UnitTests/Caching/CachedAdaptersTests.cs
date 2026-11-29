@@ -16,7 +16,7 @@ public sealed class CachedAdaptersTests
 {
     private static readonly CacheOptions Options = new();
 
-    private static HybridCache NewCache() =>
+    private static HybridCache CreateCache() =>
         new ServiceCollection().AddHybridCache().Services.BuildServiceProvider().GetRequiredService<HybridCache>();
 
     // Counts a caller only once HybridCache has returned its pending task, so the count proves the
@@ -68,7 +68,7 @@ public sealed class CachedAdaptersTests
     public async Task A_hit_makes_no_second_call()
     {
         var inner = new CountingSource(year => Task.FromResult(Empty(year)));
-        var cached = new CachedRaceResults(inner, "jolpica", NewCache(), Options);
+        var cached = new CachedRaceResults(inner, "jolpica", CreateCache(), Options);
 
         await cached.GetSeasonAsync(2024, TestContext.Current.CancellationToken);
         await cached.GetSeasonAsync(2024, TestContext.Current.CancellationToken);
@@ -83,7 +83,7 @@ public sealed class CachedAdaptersTests
         var inner = new CountingSource(year => ++attempt == 1
             ? throw new SourceUnavailableException("jolpica", SourceFailure.ProviderError)
             : Task.FromResult(Empty(year)));
-        var cached = new CachedRaceResults(inner, "jolpica", NewCache(), Options);
+        var cached = new CachedRaceResults(inner, "jolpica", CreateCache(), Options);
 
         await Should.ThrowAsync<SourceUnavailableException>(
             () => cached.GetSeasonAsync(2024, TestContext.Current.CancellationToken));
@@ -106,7 +106,7 @@ public sealed class CachedAdaptersTests
             BaseAddress = new Uri("https://api.jolpi.ca/ergast/f1/"),
         });
         var jolpica = new JolpicaRaceResults(clients, Microsoft.Extensions.Options.Options.Create(new JolpicaOptions()));
-        var cached = new CachedRaceResults(jolpica, ApiNames.Jolpica, NewCache(), Options);
+        var cached = new CachedRaceResults(jolpica, ApiNames.Jolpica, CreateCache(), Options);
 
         var failure = await Should.ThrowAsync<SourceUnavailableException>(
             () => cached.GetSeasonAsync(2023, TestContext.Current.CancellationToken));
@@ -126,7 +126,7 @@ public sealed class CachedAdaptersTests
             await gate.Task;
             return Empty(year);
         });
-        var cache = new EntryCountingCache(NewCache());
+        var cache = new EntryCountingCache(CreateCache());
         var cached = new CachedRaceResults(inner, "jolpica", cache, Options);
 
         var calls = Enumerable.Range(0, 10)
@@ -145,7 +145,7 @@ public sealed class CachedAdaptersTests
     {
         var inner = Substitute.For<IArticleSource>();
         inner.GetSeasonArticleAsync(2024, Arg.Any<CancellationToken>()).Returns((Article?)null);
-        var cached = new CachedArticles(inner, NewCache(), Options);
+        var cached = new CachedArticles(inner, CreateCache(), Options);
 
         (await cached.GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken)).ShouldBeNull();
         (await cached.GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken)).ShouldBeNull();

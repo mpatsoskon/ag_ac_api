@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Each race carries its Wikipedia summary, and the response carries the season's article. `q` keeps the races whose Wikipedia article matches a search term, and `sort=relevance` orders them by Wikipedia's search rank. When Jolpica is down, seasons from 2023 fall back to OpenF1's results. `GET /api/races/{season}/{round}` returns one race in full: the classification, the race-control events and the hourly weather. Anomaly logging is coming. `GET /api/statistics` (admin only) shows request statistics per external API.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Each race carries its Wikipedia summary, and the response carries the season's article. `q` keeps the races whose Wikipedia article matches a search term, and `sort=relevance` orders them by Wikipedia's search rank. When Jolpica is down, seasons from 2023 fall back to OpenF1's results. `GET /api/races/{season}/{round}` returns one race in full: the classification, the race-control events and the hourly weather. A background service logs a warning when an API gets slower than its own baseline. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 
@@ -42,7 +42,7 @@ The sources:
 | Parallelism; asynchronous programming and scalability | `SeasonLoader` starts every source before awaiting any; `JolpicaRaceResults` fetches result pages concurrently | `SeasonLoaderTests`, `EndToEndTests` | |
 | Request statistics per API in performance buckets, kept in memory and thread-safe | `src/RaceAggregator.Infrastructure/Statistics`, `src/RaceAggregator.Api/Endpoints/StatisticsEndpoints.cs` | `StatisticsStoreTests`, `PerformanceBucketsTests`, `StatisticsEndpointTests` | `GET /api/statistics` as `admin` |
 | JWT bearer authentication | `src/RaceAggregator.Infrastructure/Auth`, `src/RaceAggregator.Api/Program.cs` | `AuthTests`, `TokenIssuerTests` | `POST /api/auth/token` |
-| A background service that logs performance anomalies | (coming) | | |
+| A background service that logs performance anomalies | `src/RaceAggregator.Application/Anomalies`, `src/RaceAggregator.Infrastructure/Anomalies` | `AnomalyRuleTests`, `AnomalyMonitorTests` | [The anomaly recipe](#the-anomaly-recipe) |
 
 **Where "simultaneously" is met:** on a cold cache for a season from 2023, three APIs are called at once, before any of them has answered: Jolpica (results), OpenF1 (track), and Wikipedia (the season article, and the search when `q` is given). Open-Meteo and the Wikipedia page batches start as soon as the races arrive, while OpenF1 may still be running.
 
@@ -175,11 +175,11 @@ Get an `admin` token, call `GET /api/statistics`, repeat the 2024 request from d
 jolpica 5 requests, open-meteo 24, openf1 5, wikipedia 3   (before and after the repeat)
 ```
 
-with `failedRequests` 0 for all four. The 2024 load is also the baseline that the anomaly detector will compare against (coming).
+with `failedRequests` 0 for all four. The 2024 load is also the baseline that the anomaly detector compares against; see [the anomaly recipe](#the-anomaly-recipe).
 
 ### Slowing an API down
 
-With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 Open-Meteo requests that season sent: 22 races, plus 3 attempts that failed and were retried. A slower API moves its requests into the `slow` bucket. Detecting that as an anomaly is coming.
+With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 Open-Meteo requests that season sent: 22 races, plus 3 attempts that failed and were retried. A slower API moves its requests into the `slow` bucket. The anomaly recipe below turns that slowdown into a warning.
 
 ### The São Paulo 2024 detail
 
@@ -195,9 +195,23 @@ Round 21 of 2024 is the rain-hit São Paulo race that Verstappen won from 17th o
 - `weather.hourly` holds the readings from one hour before the start to one hour after the end.
 - All four `sources` entries are `ok`.
 
-### The anomaly recipe (coming)
+### The anomaly recipe
 
-The anomaly background service is not built yet.
+Caching keeps call volumes low, so an API almost never slows down during a review. The fault-injection switch makes it happen on demand.
+
+1. Load a 24-race season, such as 2024 in the quick start. Its 24 Open-Meteo calls form the baseline. An 18-race season cannot reach the minimum of 20 baseline requests.
+2. Wait at least 6 minutes, so the baseline is older than the 5-minute window. For a quicker demo, start the app with `AnomalyDetection__WindowMinutes=1` and wait 2 minutes.
+3. Set `Diagnostics:FaultInjection:Enabled` to `true` in `src/RaceAggregator.Api/appsettings.Development.json` and save it while the app runs. The defaults are `open-meteo`, `Latency` and 400 ms.
+4. Load a season that has not been loaded yet, such as 2022. The warning appears in the log on the next tick, within a minute.
+
+With `WindowMinutes=1`, this run logged the warning on the first tick after the 2022 load, within 43 seconds of the load finishing:
+
+```
+warn: RaceAggregator.Infrastructure.Anomalies.AnomalyMonitor[1938803594]
+      Latency anomaly for open-meteo: recent average 577.1951826086956 ms over 23 requests vs baseline 192.33803076923098 ms over 26 requests (ratio 3.0009415210308563)
+```
+
+Set `Enabled` back to `false` afterwards.
 
 ## Architecture
 
@@ -465,9 +479,16 @@ The Qatar Grand Prix race on 2026-11-29 and the Abu Dhabi weekend of 2026-12-04 
 
 Described in [Request statistics](#request-statistics) above: what counts as a request, why cancelled attempts count as failed, and why each API's counters sit behind a short lock.
 
-### Anomaly detection (coming)
+### Anomaly detection
 
-A background service that logs a warning when an API's recent average response time passes its baseline. The latency recipe is `Mode: Latency` from the [Guided tour](#guided-tour). The service is not built yet.
+A background service ticks every `AnomalyDetection:IntervalSeconds` (60). For each API it compares two windows from the statistics store:
+
+- **recent:** the current minute plus the previous `WindowMinutes` (5) whole minutes, so 5 to 6 minutes of data.
+- **baseline:** every older request, which is the lifetime totals minus the recent window.
+
+It logs one warning per anomalous API per tick when the recent average is above the baseline average times `Threshold` (1.5), with at least `MinRecentRequests` (5) in the recent window and `MinBaselineRequests` (20) in the baseline.
+
+The baseline leaves the recent window out so that a spike cannot dilute its own baseline. The rule is a pure function in the Application project. The hosted service only ticks, takes a snapshot, evaluates and logs, and an error in one tick is logged without stopping the service. The recipe is in the [Guided tour](#the-anomaly-recipe).
 
 ### The race window and the chequered flag
 

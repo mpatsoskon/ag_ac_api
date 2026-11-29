@@ -2,6 +2,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using RaceAggregator.Application.Anomalies;
+using RaceAggregator.Infrastructure.Anomalies;
 using RaceAggregator.Infrastructure.Auth;
 using RaceAggregator.Infrastructure.Caching;
 using RaceAggregator.Infrastructure.Http;
@@ -29,6 +32,14 @@ public static class DependencyInjection
         services.AddWikipedia(configuration);
         services.AddCaching(configuration);
         services.AddStatistics(configuration);
+        services.AddOptions<AnomalyMonitorOptions>().Bind(configuration.GetSection(AnomalyMonitorOptions.SectionName))
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton(sp =>
+        {
+            var anomaly = sp.GetRequiredService<IOptions<AnomalyMonitorOptions>>().Value;
+            return new AnomalySettings(anomaly.Threshold, anomaly.MinRecentRequests, anomaly.MinBaselineRequests);
+        });
+        services.AddHostedService<AnomalyMonitor>();
         return services;
     }
 }

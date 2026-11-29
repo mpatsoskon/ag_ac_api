@@ -56,3 +56,12 @@ Authorization: Bearer {{token}}
 # and compare Open-Meteo's averageResponseTimeMs in the statistics.
 GET {{host}}/api/races?season=2021
 Authorization: Bearer {{token}}
+
+### The anomaly recipe: a slowdown becomes a warning in the log
+# 1. Start the service, then run request 1 (2024) so Open-Meteo has a 24-call baseline.
+#    For a quick demo start with AnomalyDetection__WindowMinutes=1 and wait 2 minutes; otherwise wait 6.
+# 2. Set { "Enabled": true, "Api": "open-meteo", "Mode": "Latency", "DelayMs": 400 } and save while the service runs.
+# 3. Run this request. The warning "Latency anomaly for open-meteo" appears in the service log within a minute.
+# 4. Set Enabled back to false.
+GET {{host}}/api/races?season=2022
+Authorization: Bearer {{token}}

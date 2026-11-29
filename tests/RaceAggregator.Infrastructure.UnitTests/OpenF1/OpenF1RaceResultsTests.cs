@@ -194,6 +194,22 @@ public class OpenF1RaceResultsTests
     }
 
     [Fact]
+    public async Task Classified_retiree_keeps_its_position_as_text()
+    {
+        // OpenF1 flags a car classified after retiring, like five cars at Melbourne 2023, and keeps its position.
+        var results = Rows("openf1/session-result-9636.json");
+        ResultRow(results, 9644, 31)["dnf"] = true;
+
+        var season = await Create(Season2024(results: Json(results.ToJsonString())))
+            .GetSeasonAsync(2024, TestContext.Current.CancellationToken);
+
+        var ocon = season.Races[1].Results.ShouldHaveSingleItem();
+        ocon.Outcome.ShouldBe(Outcome.Retired);
+        ocon.Position.ShouldBe(17);
+        ocon.PositionText.ShouldBe("17");
+    }
+
+    [Fact]
     public async Task Ranges_span_the_lowest_to_highest_keys()
     {
         var handler = Season2024();

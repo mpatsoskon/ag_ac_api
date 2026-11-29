@@ -79,12 +79,12 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
                     $"{Required(driver.FirstName, "first_name")} {Required(driver.LastName, "last_name")}"),
                 Required(driver.TeamName, "team_name"),
                 position,
-                outcome switch
+                // As in Jolpica, a car classified after retiring shows its position rather than R.
+                position?.ToString(CultureInfo.InvariantCulture) ?? outcome switch
                 {
                     Outcome.Disqualified => "D",
                     Outcome.DidNotStart => "W",
-                    Outcome.Retired => "R",
-                    _ => string.Create(CultureInfo.InvariantCulture, $"{position}"),
+                    _ => "R",
                 },
                 grids[(race.MeetingKey, row.DriverNumber)].FirstOrDefault(),
                 outcome,

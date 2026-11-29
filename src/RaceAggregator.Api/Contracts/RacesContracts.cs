@@ -15,7 +15,9 @@ public sealed record RacesResponse(
     int PageSize,
     int TotalItems,
     int TotalPages,
-    IReadOnlyList<RaceItem> Items)
+    IReadOnlyList<RaceItem> Items,
+    [property: Description("The season's Wikipedia article; null when it couldn't be fetched.")]
+    SeasonArticleResponse? SeasonArticle)
 {
     public static RacesResponse From(GetRacesResult.Ok result) => new(
         result.Season,
@@ -25,7 +27,8 @@ public sealed record RacesResponse(
         result.Page.PageSize,
         result.Page.TotalItems,
         result.Page.TotalPages,
-        [.. result.Page.Items.Select(RaceItem.From)]);
+        [.. result.Page.Items.Select(RaceItem.From)],
+        result.SeasonArticle is { } article ? new SeasonArticleResponse(article.Title, article.Summary, article.Url) : null);
 }
 
 /// <summary>The season's wet races compared with its dry races, over every race that matches the filters except <c>conditions</c>.</summary>
@@ -139,3 +142,5 @@ public sealed record WeatherResponse(double? TemperatureC, double? Precipitation
 public sealed record ConditionsResponse(WetDry Value, ConditionsBasis Basis, WetDry? TrackSensor, WetDry? WeatherModel);
 
 public sealed record ArticleResponse(string Title, string? Summary, string Url, string? ThumbnailUrl);
+
+public sealed record SeasonArticleResponse(string Title, string? Summary, string Url);

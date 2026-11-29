@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using RaceAggregator.Domain.Conditions;
 
 namespace RaceAggregator.Application.Races;
@@ -7,14 +9,16 @@ namespace RaceAggregator.Application.Races;
 /// Validates the string parameters and ranges of <c>GET /api/races</c>. Values are trimmed and matched without
 /// regard to case, so naturally typed input such as <c>conditions=Wet</c> or <c>winner= ver </c> is accepted.
 /// </summary>
-public static class RacesRequestParser
+public static partial class RacesRequestParser
 {
     private const int DefaultPageSize = 25;
     private const int MaxPageSize = 50;
+    private const int MaxTermLength = 100;
 
     private static readonly (string Name, SortField Field)[] Sorts =
     [
         ("date", SortField.Date),
+        ("relevance", SortField.Relevance),
         ("rainfall", SortField.Rainfall),
         ("rainShare", SortField.RainShare),
         ("placesMoved", SortField.PlacesMoved),
@@ -60,9 +64,18 @@ public static class RacesRequestParser
             errors["from"] = ["from must not be later than to."];
         }
 
-        if (query.Q is not null)
+        var term = query.Q?.Trim().Normalize(NormalizationForm.FormC);
+        if (term is { Length: 0 })
         {
-            errors["q"] = ["q is not supported yet"];
+            errors["q"] = ["q must not be blank."];
+        }
+        else if (term is { Length: > MaxTermLength })
+        {
+            errors["q"] = [string.Create(CultureInfo.InvariantCulture, $"q must be at most {MaxTermLength} characters.")];
+        }
+        else if (term is not null && !SearchTerm().IsMatch(term))
+        {
+            errors["q"] = ["q may contain letters, digits, spaces, apostrophes and hyphens between letters."];
         }
 
         var sort = query.Sort is null ? new SortSpec(SortField.Date, Descending: false) : ParseSort(query.Sort);
@@ -72,6 +85,10 @@ public static class RacesRequestParser
             [
                 $"sort must be one of {string.Join(", ", SortNames)}, with a leading - for descending.",
             ];
+        }
+        else if (sort.Field == SortField.Relevance && query.Q is null)
+        {
+            errors["sort"] = ["sort=relevance needs q."];
         }
 
         if (query.Page < 1)
@@ -96,11 +113,16 @@ public static class RacesRequestParser
             winner,
             query.From,
             query.To,
-            Term: null,
+            // Lower-cased, so AND, OR and NOT lose their meaning as search operators.
+            term?.ToLowerInvariant(),
             sort,
             query.Page ?? 1,
             query.PageSize ?? DefaultPageSize), errors);
     }
+
+    // Search syntax needs other characters: quotes, a colon, or a leading hyphen to negate.
+    [GeneratedRegex(@"^(?:[\p{L}\p{Nd} ']|(?<=\p{L})-(?=\p{L}))+\z")]
+    private static partial Regex SearchTerm();
 
     private static WetDry? ParseConditions(string text) => text.Trim().ToLowerInvariant() switch
     {

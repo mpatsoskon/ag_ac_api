@@ -47,6 +47,9 @@ public static class ApplicationServices
             sp.GetRequiredService<IOptions<OpenMeteoOptions>>().Value.MaxConcurrency,
             TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<EnrichmentOptions>>().Value.WeatherTimeLimitSeconds)));
         services.AddSingleton<IRaceEnricher, WeatherEnricher>();
+        services.AddSingleton(sp => new ArticlesSettings(
+            TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<EnrichmentOptions>>().Value.ArticlesTimeLimitSeconds)));
+        services.AddSingleton<IRaceEnricher, ArticlesEnricher>();
         services.AddSingleton<SeasonLoader>();
         services.AddSingleton<GetRacesHandler>();
         return services;

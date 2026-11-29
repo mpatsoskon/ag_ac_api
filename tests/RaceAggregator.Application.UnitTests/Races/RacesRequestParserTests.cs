@@ -7,7 +7,9 @@ namespace RaceAggregator.Application.UnitTests.Races;
 public class RacesRequestParserTests
 {
     private const string SortMessage =
-        "sort must be one of date, rainfall, rainShare, placesMoved, retirements, winnerGrid, safetyCarPeriods, with a leading - for descending.";
+        "sort must be one of date, relevance, rainfall, rainShare, placesMoved, retirements, winnerGrid, safetyCarPeriods, with a leading - for descending.";
+
+    private const string TermMessage = "q may contain letters, digits, spaces, apostrophes and hyphens between letters.";
 
     private static readonly GetRacesQuery Season2024 = new(2024, null, null, null, null, null, null, null, null);
 
@@ -54,9 +56,9 @@ public class RacesRequestParserTests
     [InlineData(null, "V3R", null, null, "winner", "winner must be a three-letter driver code, e.g. VER.")]
     [InlineData(null, "VERS", null, null, "winner", "winner must be a three-letter driver code, e.g. VER.")]
     [InlineData(null, null, "speed", null, "sort", SortMessage)]
-    [InlineData(null, null, "relevance", null, "sort", SortMessage)]
+    [InlineData(null, null, "relevance", null, "sort", "sort=relevance needs q.")]
     [InlineData(null, null, "--date", null, "sort", SortMessage)]
-    [InlineData(null, null, null, "rain", "q", "q is not supported yet")]
+    [InlineData(null, null, null, "   ", "q", "q must not be blank.")]
     public void Unknown_values_are_rejected(
         string? conditions, string? winner, string? sort, string? q, string key, string message)
     {
@@ -82,5 +84,50 @@ public class RacesRequestParserTests
 
         Parse(query, todayUtc: new DateOnly(2026, 12, 31)).Errors.Keys.ShouldBe(["season"]);
         Parse(query, todayUtc: new DateOnly(2027, 1, 1)).Request.ShouldNotBeNull().Season.ShouldBe(2026);
+    }
+
+    [Theory]
+    [InlineData("S\u00e3o Paulo", "s\u00e3o paulo")]
+    [InlineData("Sa\u0303o Paulo", "s\u00e3o paulo")]   // decomposed, as some keyboards send it
+    [InlineData("Hamilton's", "hamilton's")]
+    [InlineData("rain-soaked", "rain-soaked")]
+    [InlineData("Rain AND Crash", "rain and crash")]
+    [InlineData("  rain  ", "rain")]
+    [InlineData("-rain", null)]
+    [InlineData("rain-", null)]
+    [InlineData("rain--soaked", null)]
+    [InlineData("insource:x", null)]
+    [InlineData("\"x\"", null)]
+    public void Q_accepts_unicode_and_apostrophes_and_rejects_operators(string q, string? term)
+    {
+        var (request, errors) = Parse(Season2024 with { Q = q });
+
+        if (term is null)
+        {
+            request.ShouldBeNull();
+            errors.Keys.ShouldBe(["q"]);
+            errors["q"].ShouldBe([TermMessage]);
+        }
+        else
+        {
+            errors.ShouldBeEmpty();
+            request.ShouldNotBeNull().Term.ShouldBe(term);
+        }
+    }
+
+    [Fact]
+    public void Q_is_at_most_100_characters()
+    {
+        Parse(Season2024 with { Q = new string('a', 100) }).Request.ShouldNotBeNull();
+        Parse(Season2024 with { Q = new string('a', 101) }).Errors["q"].ShouldBe(["q must be at most 100 characters."]);
+    }
+
+    [Fact]
+    public void Relevance_with_q_sorts_both_ways()
+    {
+        Parse(Season2024 with { Q = "rain", Sort = "relevance" }).Request.ShouldNotBeNull()
+            .Sort.ShouldBe(new SortSpec(SortField.Relevance, Descending: false));
+        Parse(Season2024 with { Q = "rain", Sort = " -Relevance " }).Request.ShouldNotBeNull()
+            .Sort.ShouldBe(new SortSpec(SortField.Relevance, Descending: true));
     }
 }

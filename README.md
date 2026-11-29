@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Articles, search, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Each race carries its Wikipedia summary, and the response carries the season's article. `q` keeps the races whose Wikipedia article matches a search term, and `sort=relevance` orders them by Wikipedia's search rank. The OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 
@@ -32,9 +32,9 @@ The sources:
 |---|---|---|---|
 | An aggregation service on ASP.NET Core; integration of multiple APIs | `src/`: Domain, Application, Infrastructure and Api projects | all of `tests/` | `GET /api/races?season=2024` |
 | An architecture that makes adding APIs easy; code structure and maintainability | ports in `src/RaceAggregator.Application/Ports`, the enricher contract in `src/RaceAggregator.Application/Seasons`, one folder per provider in `src/RaceAggregator.Infrastructure` | `SeasonLoaderTests` | the step-by-step checklist (coming) |
-| At least three APIs fetched simultaneously | `src/RaceAggregator.Application/Seasons/SeasonLoader.cs` | `SeasonLoaderTests` | (coming, with the enrichers) |
+| At least three APIs fetched simultaneously | `src/RaceAggregator.Application/Seasons/SeasonLoader.cs`, `src/RaceAggregator.Application/Races/GetRacesHandler.cs` | `SeasonLoaderTests`, `GetRacesHandlerTests` | `GET /api/races?season=2024&q=rain` on a cold cache |
 | An endpoint returning the aggregated data | `src/RaceAggregator.Api/Endpoints/RacesEndpoints.cs` | `RacesEndpointTests`, `EndToEndTests` | `GET /api/races?season=2024` |
-| Filtering and sorting by date, relevance and category | `src/RaceAggregator.Application/Races` | `RacesRequestParserTests`, `RaceListingTests` | `GET /api/races?season=2024&from=2024-10-01&sort=-winnerGrid`; relevance search (coming) |
+| Filtering and sorting by date, relevance and category | `src/RaceAggregator.Application/Races` | `RacesRequestParserTests`, `RaceListingTests`, `GetRacesHandlerTests` | `GET /api/races?season=2024&from=2024-10-01&sort=-winnerGrid`; `GET /api/races?season=2024&q=rain&sort=relevance` |
 | Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors`, `src/RaceAggregator.Infrastructure/Http` | `FallbackRaceResultsTests`, `RacesEndpointTests`, `PipelineTests` | `GET /api/races?season=abc` gives `400`; provider calls go through retries with backoff, a circuit breaker per API and a shared rate limiter per API; the OpenF1 fallback (coming) |
 | Unit tests | `tests/` | | `dotnet test` |
 | Documentation | this README | | |
@@ -44,7 +44,7 @@ The sources:
 | JWT bearer authentication | `src/RaceAggregator.Infrastructure/Auth`, `src/RaceAggregator.Api/Program.cs` | `AuthTests`, `TokenIssuerTests` | `POST /api/auth/token` |
 | A background service that logs performance anomalies | (coming) | | |
 
-**Where "simultaneously" is met (coming, with the enrichers):** on a cold cache for a season from 2023, three APIs are called at once, before any of them has answered: Jolpica (results), OpenF1 (track), and Wikipedia (the season article, and the search when `q` is given). Open-Meteo and the Wikipedia page batches start as soon as the races arrive, while OpenF1 may still be running.
+**Where "simultaneously" is met:** on a cold cache for a season from 2023, three APIs are called at once, before any of them has answered: Jolpica (results), OpenF1 (track), and Wikipedia (the season article, and the search when `q` is given). Open-Meteo and the Wikipedia page batches start as soon as the races arrive, while OpenF1 may still be running.
 
 ## Quick start
 
@@ -96,7 +96,7 @@ You need the .NET 10 SDK. Run these from the repository root.
    Invoke-RestMethod -Uri "http://localhost:5080/api/races?season=2024" -Headers @{ Authorization = "Bearer $TOKEN" } | ConvertTo-Json -Depth 8
    ```
 
-The first request for a season fetches it from Jolpica and, for seasons from 2023, from OpenF1. It then fetches each race's weather from Open-Meteo. That takes about 5 to 10 seconds, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
+The first request for a season fetches it from Jolpica, together with the season's Wikipedia article and, for seasons from 2023, OpenF1's track data. When the races arrive, it fetches each race's weather from Open-Meteo and the race articles from Wikipedia. That takes about 5 to 10 seconds, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
 
 ## Guided tour (coming)
 
@@ -187,4 +187,4 @@ The data comes from:
 - **Jolpica-F1**, the successor to the Ergast Developer API, for races and results.
 - **OpenF1**, an unofficial project that is not associated with Formula 1, for track data and fallback results. Its data is licensed under CC BY-NC-SA 4.0.
 - **Open-Meteo**, for historical weather. Its data is licensed under CC BY 4.0, and its free service is for non-commercial use only.
-- **Wikipedia**, for race article summaries. Its text is licensed under CC BY-SA 4.0.
+- **Wikipedia**, for the race and season article summaries and the relevance search. Its text is licensed under CC BY-SA 4.0, and every article in a response carries the link to its Wikipedia page.

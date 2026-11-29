@@ -151,4 +151,20 @@ public class RaceListingTests
         page.Items.Select(record => record.Race.Round).ShouldBe([1]);
         (page.Comparison.Wet.Races + page.Comparison.Dry.Races).ShouldBe(3);
     }
+
+    [Fact]
+    public void Q_filter_applies_before_the_comparison()
+    {
+        RaceRecord[] records =
+        [
+            Race(1) with { Conditions = new RaceConditions(WetDry.Wet, ConditionsBasis.TrackSensor, WetDry.Wet, null) },
+            Race(2) with { Conditions = new RaceConditions(WetDry.Dry, ConditionsBasis.TrackSensor, WetDry.Dry, null) },
+            Race(3) with { Conditions = new RaceConditions(WetDry.Dry, ConditionsBasis.TrackSensor, WetDry.Dry, null) },
+        ];
+
+        var page = RaceListing.Build(records, Season2024 with { Term = "rain" }, rankedRounds: [3, 1], smallSampleBelow: 5);
+
+        page.Items.Select(record => record.Race.Round).ShouldBe([1, 3]);
+        (page.Comparison.Wet.Races, page.Comparison.Dry.Races).ShouldBe((1, 1));
+    }
 }

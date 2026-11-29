@@ -19,6 +19,21 @@ public static partial class ArticleTitles
         return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
     }
 
+    /// <summary>The rounds whose titles are among the search hits, in hit order; a hit that matches no round is dropped.</summary>
+    public static IReadOnlyList<int> MatchHits(IReadOnlyList<string> hits, IReadOnlyDictionary<string, int> roundsByTitle)
+    {
+        var rounds = new Dictionary<string, int>();
+        foreach (var (title, round) in roundsByTitle)
+        {
+            rounds.TryAdd(Normalize(title), round);
+        }
+
+        return [.. hits
+            .Select(hit => rounds.TryGetValue(Normalize(hit), out var round) ? round : (int?)null)
+            .OfType<int>()
+            .Distinct()];
+    }
+
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
 }

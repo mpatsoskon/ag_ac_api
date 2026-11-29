@@ -13,9 +13,13 @@ public sealed class CacheOptions
     [Range(1, 3650)]
     public int WikipediaTtlDays { get; set; } = 7;
 
-    public HybridCacheEntryOptions CreateDefaultEntry() => new()
+    public HybridCacheEntryOptions CreateDefaultEntry() => Entry(DefaultTtlDays);
+
+    public HybridCacheEntryOptions CreateWikipediaEntry() => Entry(WikipediaTtlDays);
+
+    private static HybridCacheEntryOptions Entry(int ttlDays) => new()
     {
-        Expiration = TimeSpan.FromDays(DefaultTtlDays),
-        LocalCacheExpiration = TimeSpan.FromDays(DefaultTtlDays),
+        Expiration = TimeSpan.FromDays(ttlDays),
+        LocalCacheExpiration = TimeSpan.FromDays(ttlDays),
     };
 }

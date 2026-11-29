@@ -16,9 +16,9 @@ public sealed record RacesQueryParameters(
     DateOnly? From,
     [property: FromQuery(Name = "to"), Description("Latest race start date in UTC, yyyy-MM-dd, inclusive.")]
     DateOnly? To,
-    [property: FromQuery(Name = "q"), Description("A search term over the season's race articles. Not supported yet.")]
+    [property: FromQuery(Name = "q"), Description("Keeps the races whose Wikipedia article matches this search term: letters, digits, spaces, apostrophes and hyphens between letters, at most 100 characters.")]
     string? Q,
-    [property: FromQuery(Name = "sort"), Description("The sort key, with a leading - for descending. Default date.")]
+    [property: FromQuery(Name = "sort"), Description("The sort key, with a leading - for descending. Default date; relevance needs q.")]
     string? Sort,
     [property: FromQuery(Name = "page"), Description("The page number, from 1. Default 1.")]
     int? Page,

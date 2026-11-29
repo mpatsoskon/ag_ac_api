@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using RaceAggregator.Api.IntegrationTests.TestDoubles;
 using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Domain.Races;
@@ -54,15 +56,17 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        Names(body).ShouldBe(["season", "sources", "wetVsDry", "page", "pageSize", "totalItems", "totalPages", "items"]);
+        Names(body).ShouldBe(["season", "sources", "wetVsDry", "page", "pageSize", "totalItems", "totalPages", "items", "seasonArticle"]);
         body.GetProperty("season").GetInt32().ShouldBe(2024);
-        // The network fake has no OpenF1 or Open-Meteo sample, so those sections are unavailable while the races still arrive.
+        // The network fake has no OpenF1, Open-Meteo or Wikipedia sample, so those sections are unavailable while the races still arrive.
         body.GetProperty("sources").EnumerateArray().Select(source => source.GetRawText()).ShouldBe(
         [
             """{"section":"races","provider":"jolpica","origin":"primary","status":"ok","detail":null}""",
             """{"section":"track","provider":"openf1","origin":null,"status":"unavailable","detail":"provider error"}""",
             """{"section":"weather","provider":"open-meteo","origin":null,"status":"unavailable","detail":"provider error"}""",
+            """{"section":"articles","provider":"wikipedia","origin":null,"status":"unavailable","detail":"provider error"}""",
         ]);
+        body.GetProperty("seasonArticle").ValueKind.ShouldBe(JsonValueKind.Null);
         var comparison = body.GetProperty("wetVsDry");
         Names(comparison).ShouldBe(["racesWithoutConditions", "wet", "dry"]);
         comparison.GetProperty("racesWithoutConditions").GetInt32().ShouldBe(1);
@@ -145,6 +149,45 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         body.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, null, null)]
+    [InlineData(HttpStatusCode.TooManyRequests, 29, "29")]
+    [InlineData(HttpStatusCode.TooManyRequests, null, "60")]
+    public async Task Search_failure_is_503(HttpStatusCode wikipedia, int? retryAfterSeconds, string? expectedRetryAfter)
+    {
+        var network = new SampleHandler();
+        network.FailHost("en.wikipedia.org", () => new HttpResponseMessage(wikipedia)
+        {
+            Headers = { RetryAfter = retryAfterSeconds is null ? null : new RetryConditionHeaderValue(TimeSpan.FromSeconds(retryAfterSeconds.Value)) },
+        });
+        await using var app = WithResults(factory, Task.FromResult(new Season(2024, [SaoPaulo()]))).WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync("/api/races?season=2024&q=rain", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        (response.Headers.RetryAfter?.ToString()).ShouldBe(expectedRetryAfter);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("title").GetString().ShouldBe("Wikipedia search unavailable");
+        body.GetProperty("detail").GetString().ShouldBe("Retry without q.");
+        body.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Relevance_without_q_is_400()
+    {
+        var client = await factory.CreateClientAs("demo");
+
+        var response = await client.GetAsync("/api/races?season=2024&sort=relevance", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("errors").GetProperty("sort").EnumerateArray().Select(error => error.GetString())
+            .ShouldBe(["sort=relevance needs q."]);
+    }
+
     [Fact]
     public async Task Requires_a_token()
     {
@@ -175,6 +218,7 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Values(parameters["conditions"]).ShouldBe(["wet", "dry"]);
         Values(parameters["sort"]).ShouldContain("date");
         Values(parameters["sort"]).ShouldContain("-safetyCarPeriods");
+        Values(parameters["sort"]).ShouldContain("relevance");
 
         static string?[] Values(JsonElement parameter) =>
             [.. parameter.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(value => value.GetString())];
@@ -190,6 +234,8 @@ public class RacesEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
     [InlineData("Conditions:SmallSampleBelow", "0")]
     [InlineData("Sources:OpenF1:FirstSeason", "2017")]
     [InlineData("Enrichment:TrackTimeLimitSeconds", "0")]
+    [InlineData("Enrichment:ArticlesTimeLimitSeconds", "0")]
+    [InlineData("Sources:Wikipedia:MaxInFlight", "0")]
     public void Nonsense_settings_fail_to_start(string key, string value)
     {
         using var broken = factory.WithSettings(new Dictionary<string, string?> { [key] = value });

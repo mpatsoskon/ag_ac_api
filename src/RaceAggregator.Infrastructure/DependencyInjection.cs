@@ -8,6 +8,7 @@ using RaceAggregator.Infrastructure.Jolpica;
 using RaceAggregator.Infrastructure.OpenF1;
 using RaceAggregator.Infrastructure.OpenMeteo;
 using RaceAggregator.Infrastructure.Statistics;
+using RaceAggregator.Infrastructure.Wikipedia;
 
 namespace RaceAggregator.Infrastructure;
 
@@ -21,6 +22,7 @@ public static class DependencyInjection
         services.AddJolpica(configuration);
         services.AddOpenF1(configuration);
         services.AddOpenMeteo(configuration);
+        services.AddWikipedia(configuration);
         services.AddCaching(configuration);
         services.AddStatistics(configuration);
         return services;

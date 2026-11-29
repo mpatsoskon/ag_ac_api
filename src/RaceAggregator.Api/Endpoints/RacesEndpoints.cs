@@ -27,6 +27,7 @@ public static class RacesEndpoints
             GetRacesResult.Ok ok => TypedResults.Ok(RacesResponse.From(ok)),
             GetRacesResult.Invalid invalid => TypedResults.ValidationProblem(invalid.Errors),
             GetRacesResult.ResultsFailed failed => SourceFailureProblems.ForResults(failed.Failure),
+            GetRacesResult.SearchFailed failed => SourceFailureProblems.ForSearch(failed.Failure),
             var other => throw new UnreachableException($"GET /api/races has no response for {other.GetType().Name}."),
         };
 }

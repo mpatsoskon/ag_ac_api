@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using RaceAggregator.Application.Ports;
+using RaceAggregator.Application.Races;
 using RaceAggregator.Application.Seasons;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Domain.Articles;
@@ -18,6 +20,8 @@ namespace RaceAggregator.Application.UnitTests.TestDoubles;
 /// source), <c>fallback</c>, and one call per fake enricher. <c>early</c> makes its call before awaiting the races;
 /// <c>slow</c> and <c>quick</c> make theirs after the races arrive. Every fake appends its section to the article
 /// title of each race it contributes to, so a record shows which contributions reached it, in order.
+/// The handler's Wikipedia calls, <c>season-article</c> and <c>search</c>, block the same way but ignore
+/// cancellation until released, like cleanup that outlasts the client, so a test can see the handler wait for them.
 /// </summary>
 public sealed class PendingWorld
 {
@@ -27,14 +31,20 @@ public sealed class PendingWorld
         new(new WindowSettings(TimeSpan.FromMinutes(60), TimeSpan.FromMinutes(120)), new ConditionsThresholds());
 
     private readonly Dictionary<string, PendingCall> _calls =
-        new[] { "races", "fallback", "early", "slow", "quick" }.ToDictionary(name => name, _ => new PendingCall());
+        new[] { "races", "fallback", "early", "slow", "quick", "season-article", "search" }
+            .ToDictionary(name => name, _ => new PendingCall());
 
     private readonly ConcurrentQueue<string> _completedCalls = new();
     private readonly ConcurrentQueue<Task<Enrichment>> _enricherTasks = new();
     private readonly ConcurrentQueue<CancellationToken> _enricherTokens = new();
     private readonly ConcurrentQueue<AppliedContribution> _appliedContributions = new();
+    private readonly ConcurrentQueue<CancellationToken> _articleTokens = new();
     private readonly IRaceResultsSource _primary = Substitute.For<IRaceResultsSource>();
     private readonly IRaceResultsSource _fallback = Substitute.For<IRaceResultsSource>();
+    private readonly IArticleSource _articles = Substitute.For<IArticleSource>();
+
+    // The handler's clock only decides which seasons are complete.
+    private readonly FakeTimeProvider _today = new(new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero));
     private readonly TimeProvider _time;
     private readonly TimeSpan _enricherLimit;
 
@@ -46,6 +56,10 @@ public sealed class PendingWorld
             .Returns(call => SeasonAsync("races", call.ArgAt<int>(0), call.ArgAt<CancellationToken>(1)));
         _fallback.GetSeasonAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => SeasonAsync("fallback", call.ArgAt<int>(0), call.ArgAt<CancellationToken>(1)));
+        _articles.GetPageAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => SeasonArticleAsync(call.ArgAt<string>(1), call.ArgAt<CancellationToken>(2)));
+        _articles.SearchSeasonRacesAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => SearchAsync(call.ArgAt<CancellationToken>(2)));
     }
 
     public FakeLogger<SeasonLoader> Log { get; } = new();
@@ -58,6 +72,9 @@ public sealed class PendingWorld
         !_enricherTokens.IsEmpty && _enricherTokens.All(token => token.IsCancellationRequested);
 
     public IEnumerable<AppliedContribution> AppliedContributions => _appliedContributions;
+
+    public bool ArticleTokensCancelled =>
+        !_articleTokens.IsEmpty && _articleTokens.All(token => token.IsCancellationRequested);
 
     /// <summary>A loader over this world's results, with the fake enrichers followed by any extra ones.</summary>
     public SeasonLoader Loader(params IRaceEnricher[] extra) =>
@@ -73,8 +90,13 @@ public sealed class PendingWorld
             _time,
             Log);
 
+    /// <summary>A handler over <see cref="Loader"/> and this world's Wikipedia calls.</summary>
+    public GetRacesHandler Handler() => new(Loader(), _articles, _today, new RacesSettings(MinSeason: 2007, SmallSampleBelow: 5));
+
+    // Times out, so a call that never starts fails the test instead of hanging it.
     public Task WhenStarted(params string[] calls) =>
-        Task.WhenAll(calls.Select(call => _calls[call].Started.Task)).WaitAsync(TestContext.Current.CancellationToken);
+        Task.WhenAll(calls.Select(call => _calls[call].Started.Task))
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
     public void Release(string call) => _calls[call].Gate.TrySetResult();
 
@@ -94,6 +116,28 @@ public sealed class PendingWorld
         call.Started.TrySetResult();
         await call.Gate.Task.WaitAsync(ct);
         _completedCalls.Enqueue(name);
+    }
+
+    private async Task LingerAsync(string name, CancellationToken ct)
+    {
+        _articleTokens.Enqueue(ct);
+        var call = _calls[name];
+        call.Started.TrySetResult();
+        await call.Gate.Task;
+        ct.ThrowIfCancellationRequested();
+        _completedCalls.Enqueue(name);
+    }
+
+    private async Task<Article?> SeasonArticleAsync(string title, CancellationToken ct)
+    {
+        await LingerAsync("season-article", ct);
+        return new Article(title, null, "https://example.org", null);
+    }
+
+    private async Task<ImmutableArray<string>> SearchAsync(CancellationToken ct)
+    {
+        await LingerAsync("search", ct);
+        return [];
     }
 
     private async Task<Season> SeasonAsync(string call, int year, CancellationToken ct)

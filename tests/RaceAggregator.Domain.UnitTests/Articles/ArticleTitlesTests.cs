@@ -22,4 +22,30 @@ public class ArticleTitlesTests
     [Fact]
     public void Normalize_composes_to_NFC() =>
         ArticleTitles.Normalize("São Paulo").ShouldBe("São Paulo");
+
+    [Fact]
+    public void Hits_map_by_resolved_title_and_drop_unmatched()
+    {
+        var roundsByTitle = new Dictionary<string, int>
+        {
+            ["2024 Bahrain Grand Prix"] = 1,
+            ["2024 Emilia-Romagna Grand Prix"] = 7,
+        };
+
+        ArticleTitles.MatchHits(["2024 Emilia-Romagna Grand Prix", "2023 Emilia-Romagna Grand Prix"], roundsByTitle)
+            .ShouldBe([7]);
+    }
+
+    [Fact]
+    public void Hits_keep_their_order_and_both_sides_are_normalised()
+    {
+        // The São Paulo key is decomposed and the Bahrain hit has underscores.
+        var roundsByTitle = new Dictionary<string, int>
+        {
+            ["2024 Bahrain Grand Prix"] = 1,
+            ["2024 Sa\u0303o Paulo Grand Prix"] = 21,
+        };
+
+        ArticleTitles.MatchHits(["2024 S\u00e3o Paulo Grand Prix", "2024_Bahrain_Grand_Prix"], roundsByTitle).ShouldBe([21, 1]);
+    }
 }

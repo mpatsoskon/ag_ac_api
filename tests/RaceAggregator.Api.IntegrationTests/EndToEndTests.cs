@@ -92,6 +92,43 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Articles_from_wikipedia_reach_the_races_and_the_season()
+    {
+        await using var app = factory.WithNetwork(new SampleHandler("e2e"));
+        var client = await app.CreateClientAs("demo");
+
+        var body = await client.GetFromJsonAsync<JsonElement>(Season2024, TestContext.Current.CancellationToken);
+
+        body.GetProperty("sources").EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "articles").GetRawText()
+            .ShouldBe("""{"section":"articles","provider":"wikipedia","origin":null,"status":"ok","detail":null}""");
+        var articles = body.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("article")).ToList();
+        articles.Select(article => article.GetProperty("title").GetString())
+            .ShouldBe(["2024 São Paulo Grand Prix", "2024 Las Vegas Grand Prix"]);
+        articles[0].GetProperty("url").GetString().ShouldBe("https://en.wikipedia.org/wiki/2024_S%C3%A3o_Paulo_Grand_Prix");
+        var seasonArticle = body.GetProperty("seasonArticle");
+        seasonArticle.EnumerateObject().Select(property => property.Name).ShouldBe(["title", "summary", "url"]);
+        seasonArticle.GetProperty("title").GetString().ShouldBe("2024 Formula One World Championship");
+        seasonArticle.GetProperty("url").GetString().ShouldBe("https://en.wikipedia.org/wiki/2024_Formula_One_World_Championship");
+    }
+
+    [Fact]
+    public async Task Relevance_search_keeps_the_races_it_finds()
+    {
+        await using var app = factory.WithNetwork(new SampleHandler("e2e"));
+        var client = await app.CreateClientAs("demo");
+
+        var body = await client.GetFromJsonAsync<JsonElement>(
+            $"{Season2024}&q=rain&sort=relevance", TestContext.Current.CancellationToken);
+
+        body.GetProperty("sources").EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "search").GetRawText()
+            .ShouldBe("""{"section":"search","provider":"wikipedia","origin":null,"status":"ok","detail":null}""");
+        // Wikipedia's hits for rain in 2024 include São Paulo but not Las Vegas.
+        body.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("round").GetInt32()).ShouldBe([21]);
+    }
+
+    [Fact]
     public async Task Concurrent_cold_requests_make_one_upstream_call_per_key()
     {
         var coldLoadCalls = await ColdLoadCallsAsync();

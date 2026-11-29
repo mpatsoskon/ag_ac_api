@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -5,6 +6,9 @@ using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Domain.Articles;
 using RaceAggregator.Infrastructure.Caching;
+using RaceAggregator.Infrastructure.Http;
+using RaceAggregator.Infrastructure.Jolpica;
+using RaceAggregator.Infrastructure.UnitTests.TestDoubles;
 
 namespace RaceAggregator.Infrastructure.UnitTests.Caching;
 
@@ -87,6 +91,30 @@ public sealed class CachedAdaptersTests
 
         season.Year.ShouldBe(2024);
         inner.Calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task An_empty_jolpica_season_is_not_cached()
+    {
+        // A completed season without races is a fault upstream, so it must not outlast Jolpica's recovery in the cache.
+        var network = new ScriptedHandler()
+            .Enqueue((HttpStatusCode.OK, "jolpica/empty-season.json"))
+            .Enqueue((HttpStatusCode.OK, "jolpica/results-2023-r18.json"));
+        var clients = Substitute.For<IHttpClientFactory>();
+        clients.CreateClient(ApiNames.Jolpica).Returns(_ => new HttpClient(network, disposeHandler: false)
+        {
+            BaseAddress = new Uri("https://api.jolpi.ca/ergast/f1/"),
+        });
+        var jolpica = new JolpicaRaceResults(clients, Microsoft.Extensions.Options.Options.Create(new JolpicaOptions()));
+        var cached = new CachedRaceResults(jolpica, ApiNames.Jolpica, NewCache(), Options);
+
+        var failure = await Should.ThrowAsync<SourceUnavailableException>(
+            () => cached.GetSeasonAsync(2023, TestContext.Current.CancellationToken));
+        var season = await cached.GetSeasonAsync(2023, TestContext.Current.CancellationToken);
+
+        failure.Detail.ShouldBe("empty season");
+        season.Races.ShouldHaveSingleItem().Name.ShouldBe("United States Grand Prix");
+        network.Calls.ShouldBe(2);
     }
 
     [Fact]

@@ -41,6 +41,12 @@ public sealed class JolpicaRaceResults(IHttpClientFactory http, IOptions<Jolpica
             entry.Results.AddRange(race.Results ?? []);
         }
 
+        // Only completed seasons are requested, so a season without races is a fault upstream; failing keeps it out of the cache.
+        if (rounds.Count == 0)
+        {
+            throw new SourceUnavailableException(ApiNames.Jolpica, SourceFailure.ProviderError, "empty season");
+        }
+
         return new Season(
             season,
             [.. rounds.Select(r => JolpicaMapper.MapRace(season, r.Key, r.Value.Race, r.Value.Results))]);

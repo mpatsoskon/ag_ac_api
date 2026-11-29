@@ -92,13 +92,16 @@ public class JolpicaRaceResultsTests
     }
 
     [Fact]
-    public async Task Empty_season_maps_to_no_races()
+    public async Task Empty_season_is_a_provider_error()
     {
         var handler = new ScriptedHandler().Enqueue((HttpStatusCode.OK, "jolpica/empty-season.json"));
 
-        var season = await Create(handler).GetSeasonAsync(2024, TestContext.Current.CancellationToken);
+        var exception = await Should.ThrowAsync<SourceUnavailableException>(() =>
+            Create(handler).GetSeasonAsync(2024, TestContext.Current.CancellationToken));
 
-        season.Races.ShouldBeEmpty();
+        exception.Provider.ShouldBe(ApiNames.Jolpica);
+        exception.Failure.ShouldBe(SourceFailure.ProviderError);
+        exception.Detail.ShouldBe("empty season");
         handler.Calls.ShouldBe(1);
     }
 

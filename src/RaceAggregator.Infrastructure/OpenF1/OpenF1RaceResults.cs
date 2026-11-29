@@ -16,7 +16,7 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
         var all = await sessions.GetAsync(season, ct);
         if (!all.Any(IsRace))
         {
-            return new Season(season, []);
+            throw EmptySeason();
         }
 
         // Keys are not in date order, so each range runs from the season's lowest key to its highest;
@@ -47,7 +47,13 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
             .Where(session => IsRace(session)
                 && !meetings[session.MeetingKey].Any(meeting => meeting.IsCancelled)
                 && results[session.SessionKey].Any())
-            .OrderBy(session => session.DateStart);
+            .OrderBy(session => session.DateStart)
+            .ToList();
+        if (held.Count == 0)
+        {
+            throw EmptySeason();
+        }
+
         return new Season(season, [.. held.Select((race, index) => MapRace(race, index + 1))]);
 
         Race MapRace(OpenF1Session race, int round)
@@ -94,6 +100,9 @@ public sealed class OpenF1RaceResults(IHttpClientFactory http, OpenF1Sessions se
     }
 
     private static bool IsRace(OpenF1Session session) => session.SessionName == "Race" && !session.IsCancelled;
+
+    // Only completed seasons are requested, so a season without a held race is a fault upstream; failing keeps it out of the cache.
+    private static SourceUnavailableException EmptySeason() => new(ApiNames.OpenF1, SourceFailure.ProviderError, "empty season");
 
     private static string Required(string? value, string field) => value ?? throw Malformed(field);
 

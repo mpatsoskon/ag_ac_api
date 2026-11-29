@@ -226,15 +226,20 @@ public class OpenF1RaceResultsTests
         ], ignoreOrder: true);
     }
 
-    [Fact]
-    public async Task Season_without_race_sessions_is_empty()
+    [Theory]
+    [InlineData("sessions")]
+    [InlineData("results")]
+    public async Task Season_without_a_held_race_is_a_provider_error(string empty)
     {
-        var handler = Season2024(sessions: Json("[]"));
+        // An empty results list is how OpenF1's "No results found." reaches the adapter.
+        var handler = empty == "sessions" ? Season2024(sessions: Json("[]")) : Season2024(results: Json("[]"));
 
-        var season = await Create(handler).GetSeasonAsync(2024, TestContext.Current.CancellationToken);
+        var exception = await Should.ThrowAsync<SourceUnavailableException>(() =>
+            Create(handler).GetSeasonAsync(2024, TestContext.Current.CancellationToken));
 
-        season.Races.ShouldBeEmpty();
-        handler.Requests.Select(request => request.RequestUri!.PathAndQuery).ShouldBe(["/v1/sessions?year=2024"]);
+        exception.Provider.ShouldBe(ApiNames.OpenF1);
+        exception.Failure.ShouldBe(SourceFailure.ProviderError);
+        exception.Detail.ShouldBe("empty season");
     }
 
     [Theory]

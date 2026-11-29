@@ -257,7 +257,7 @@ This uses the `http` launch profile, so the service listens on http://localhost:
 - the demo users exist
 - the OpenAPI document (`/openapi/v1.json`) and the Scalar UI (`/scalar/v1`) are served
 
-The signing key comes from user-secrets, as in the quick start, or from the `Jwt__SigningKey` environment variable. It must be at least 32 bytes. If none is set, Development generates a random key at startup and logs a warning; tokens then stop working whenever the service restarts. In any other environment, a missing or short key stops the service from starting.
+The signing key comes from user-secrets, as in the quick start, or from the `Jwt__SigningKey` environment variable. It must be at least 32 bytes: a shorter key stops the service from starting, in every environment. If none is set, Development generates a random key on the first request and logs a warning; tokens then stop working whenever the service restarts. In any other environment, a missing key stops the service from starting.
 
 ### Running with Redis
 
@@ -527,7 +527,7 @@ Hourly and daily allowances are left to the cache, since each season costs each 
 | `Jwt:Issuer` | `race-aggregator` | Written into every token and checked on every request. |
 | `Jwt:Audience` | `race-aggregator` | The same, for the audience. |
 | `Jwt:LifetimeMinutes` | `60` | How long a token stays valid. |
-| `Jwt:SigningKey` | empty | The HS256 key, at least 32 bytes. It stays out of the repository: set it with user-secrets or `Jwt__SigningKey`. When it is empty, Development generates a random key at startup, so tokens stop working on a restart; any other environment refuses to start. |
+| `Jwt:SigningKey` | empty | The HS256 key, at least 32 bytes. It stays out of the repository: set it with user-secrets or `Jwt__SigningKey`. When it is empty, Development generates a random key on the first request, so tokens stop working on a restart; any other environment refuses to start. A key shorter than 32 bytes stops the service from starting in every environment, Development included. |
 | `TokenEndpoint:PermitsPerMinute` | `10` | Token requests per minute from one client IP. Checking a password is deliberately slow, and the endpoint is anonymous. |
 | `ConnectionStrings:Redis` | empty | Empty keeps the cache in process. A connection string, such as `localhost:6379`, adds Redis as a second level; see [Running with Redis](#running-with-redis). |
 

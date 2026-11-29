@@ -8,7 +8,7 @@ internal sealed class SigningKeyValidation(IHostEnvironment environment) : IVali
 {
     public ValidateOptionsResult Validate(string? name, JwtOptions options)
     {
-        if (environment.IsDevelopment())
+        if (environment.IsDevelopment() && string.IsNullOrEmpty(options.SigningKey))
         {
             return ValidateOptionsResult.Success;
         }

@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using RaceAggregator.Infrastructure.Auth;
 using Shouldly;
 
 namespace RaceAggregator.Api.IntegrationTests;
@@ -91,6 +94,33 @@ public class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
             .WithSettings(new Dictionary<string, string?> { ["Jwt:SigningKey"] = "too-short" });
 
         Should.Throw<Exception>(() => production.CreateClient());
+    }
+
+    [Fact]
+    public void Development_host_with_a_short_signing_key_fails_to_start()
+    {
+        using var development = factory
+            .WithEnvironment("Development")
+            .WithSettings(new Dictionary<string, string?> { ["Jwt:SigningKey"] = "too-short" });
+
+        Should.Throw<Exception>(() => development.CreateClient());
+    }
+
+    [Fact]
+    public async Task Development_host_without_a_signing_key_starts_and_issues_tokens()
+    {
+        await using var development = factory
+            .WithEnvironment("Development")
+            .WithSettings(new Dictionary<string, string?> { ["Jwt:SigningKey"] = "" });
+        var client = development.CreateClient();
+        development.Services.GetRequiredService<IOptions<JwtOptions>>().Value.SigningKey.ShouldBeEmpty();
+
+        var response = await client.PostAsJsonAsync("/api/auth/token", new { username = "demo", password = "demo-pass" }, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", body.GetProperty("accessToken").GetString());
+        (await client.GetAsync("/api/nothing-here", TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]

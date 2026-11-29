@@ -1,0 +1,53 @@
+# The guided tour from the README, runnable in Visual Studio, Rider or VS Code's REST Client.
+# Start the service first: dotnet run --project src/RaceAggregator.Api
+# Paste the token from the two requests under "Tokens" into the variables below.
+
+@host = http://localhost:5080
+@token = paste-the-demo-token-here
+@adminToken = paste-the-admin-token-here
+
+### Tokens: the demo user
+POST {{host}}/api/auth/token
+Content-Type: application/json
+
+{ "username": "demo", "password": "demo-pass" }
+
+### Tokens: the admin user (needed for /api/statistics)
+POST {{host}}/api/auth/token
+Content-Type: application/json
+
+{ "username": "admin", "password": "admin-pass" }
+
+### 1. Quick start: 2024, about 8 to 11 s cold and a few ms again
+GET {{host}}/api/races?season=2024
+Authorization: Bearer {{token}}
+
+### 2. Jolpica outage: 2023 comes from OpenF1 (origin: fallback), about 16 s cold
+# First set Diagnostics:FaultInjection in src/RaceAggregator.Api/appsettings.Development.json to
+#   { "Enabled": true, "Api": "jolpica", "Mode": "Outage", "DelayMs": 400 }
+# and save it while the service runs. Set Enabled back to false afterwards.
+# The breaker stays open for up to 30 s after the switch is off.
+GET {{host}}/api/races?season=2023
+Authorization: Bearer {{token}}
+
+### 3. OpenF1 outage: 2025 has no track data and every verdict is weather-model, about 8 s cold
+# Switch to { "Enabled": true, "Api": "openf1", "Mode": "Outage", "DelayMs": 400 }.
+# If you ran demo 2 just now, wait 30 s for Jolpica's breaker to close.
+GET {{host}}/api/races?season=2025
+Authorization: Bearer {{token}}
+
+### 4. 2008 with a Wikipedia search, about 4 s cold
+# Switch the injection off (Enabled: false) first.
+GET {{host}}/api/races?season=2008&q=rain&sort=relevance
+Authorization: Bearer {{token}}
+
+### 5. Statistics before and after a repeat request
+# Run this, run request 1 again, then run this once more: the counts do not change.
+GET {{host}}/api/statistics
+Authorization: Bearer {{adminToken}}
+
+### Slowing an API: Latency adds DelayMs to every attempt for one API
+# Set { "Enabled": true, "Api": "open-meteo", "Mode": "Latency", "DelayMs": 400 }, load a fresh season,
+# and compare Open-Meteo's averageResponseTimeMs in the statistics.
+GET {{host}}/api/races?season=2021
+Authorization: Bearer {{token}}

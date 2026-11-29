@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Polly.Timeout;
@@ -347,7 +348,9 @@ public sealed class PipelineTests : IDisposable
             script.Enqueue(outcome);
         }
 
-        var services = new ServiceCollection().AddSingleton(Substitute.For<IRequestStatisticsStore>());
+        var services = new ServiceCollection()
+            .AddSingleton(Substitute.For<IRequestStatisticsStore>())
+            .AddSingleton<IHostEnvironment>(new FakeEnvironment("Production"));
         services.AddOptions<SourcesOptions>().Configure(options => options.UserAgent = "tests (+https://example.test)");
         services.AddExternalApi(Api, policy, (_, client) => client.BaseAddress = new Uri("https://example.test/"))
             .ConfigurePrimaryHttpMessageHandler(() => script);

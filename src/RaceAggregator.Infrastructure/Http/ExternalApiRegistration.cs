@@ -2,7 +2,9 @@ using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polly;
 using Polly.Timeout;
@@ -15,7 +17,7 @@ public static class ExternalApiRegistration
 {
     /// <summary>
     /// Registers the API's named client: total timeout, retry, circuit breaker, the API's shared rate limiter and the attempt
-    /// timeout (outer to inner), then the timing handler, the optional classifier and the primary handler.
+    /// timeout (outer to inner), then the timing handler, the Development-only fault injection, the optional classifier and the primary handler.
     /// </summary>
     public static IHttpClientBuilder AddExternalApi(
         this IServiceCollection services,
@@ -81,6 +83,21 @@ public static class ExternalApiRegistration
         {
             client.AddHttpMessageHandler(classifier);
         }
+
+        client.ConfigureAdditionalHttpMessageHandlers((handlers, sp) =>
+        {
+            if (!sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+            {
+                return;
+            }
+
+            var timing = handlers.Select((handler, index) => (handler, index)).First(item => item.handler is TimingHandler).index;
+            handlers.Insert(timing + 1, new FaultInjectionHandler(
+                apiName,
+                sp.GetRequiredService<IOptionsMonitor<FaultInjectionOptions>>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<FaultInjectionHandler>>()));
+        });
 
         return client;
     }

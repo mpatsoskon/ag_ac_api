@@ -98,9 +98,117 @@ You need the .NET 10 SDK. Run these from the repository root.
 
 The first request for a season fetches it from Jolpica, together with the season's Wikipedia article and, for seasons from 2023, OpenF1's track data. When the races arrive, it fetches each race's weather from Open-Meteo and the race articles from Wikipedia. That takes about 5 to 10 seconds, because OpenF1's rate limit spaces its calls about 2.3 seconds apart. A repeat comes from the cache in a few milliseconds.
 
-## Guided tour (coming)
+## Guided tour
 
-## Architecture (coming)
+Five demos, each on a season that hasn't been loaded yet, because a loaded season is served from the cache. [docs/tour.http](docs/tour.http) has the same requests, ready to run in Visual Studio, Rider or VS Code's REST Client. Set its `@token` variable first (see [Tokens](#tokens)).
+
+The timings below are what one run showed here, on a home connection. Yours will differ by a few seconds, mostly because of OpenF1's rate limit and Jolpica's response time.
+
+Start the service in Development, as in the quick start. Demos 2 and 3 use the fault-injection switch, which exists only in Development. It is the `Diagnostics:FaultInjection` section of `src/RaceAggregator.Api/appsettings.Development.json`:
+
+```json
+"FaultInjection": { "Enabled": false, "Api": "open-meteo", "Mode": "Latency", "DelayMs": 400 }
+```
+
+- `Api` is `jolpica`, `openf1`, `open-meteo` or `wikipedia`.
+- `Mode` is `Latency` (every attempt waits `DelayMs` first) or `Outage` (every attempt gets a `503` without being sent).
+- Edit the file while the service runs and save it. The change applies to the next request without a restart, which would clear the cache and the statistics. A typo, such as `"Mode": "lateny"`, logs a warning and switches injection off instead of breaking the calls.
+- Injected faults count in `/api/statistics`, and the retries and the circuit breaker react to them as they would to a real fault.
+
+Set `Enabled` back to `false` when you are done. The file in the repository has it off.
+
+### 1. Quick start: 2024
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2024"
+```
+
+- Cold, it took about 8 to 11 seconds. Every `sources` entry is `ok`, with `races` from `jolpica` (`origin: primary`).
+- The season has 24 races. The wet-versus-dry comparison shows 3 wet races and 21 dry ones, and the wet three are Canada, Britain and São Paulo (`?conditions=wet`).
+- The same request again took about 3 ms.
+
+### 2. Jolpica outage: 2023 served by the fallback
+
+1. Set `Enabled` to `true`, `Api` to `jolpica`, `Mode` to `Outage`, and save.
+2. Request 2023: `curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2023"`.
+
+What it showed:
+
+- It took about 16 seconds: OpenF1's rate limit spaces its nine calls about 2.3 seconds apart.
+- `sources` lists `races` from `openf1` with `origin: fallback` and detail `provider error`. The season has 22 races: the cancelled Imola race is dropped.
+- The `weather` section is `unavailable` with detail `no circuit coordinates`, so each race's `weather` is `null`, and its verdict rests on the track sensor (`basis: track-sensor`).
+- `/api/statistics` shows Jolpica with failed requests: three attempts for the first call, one initial try and two retries. The log shows the breaker opening during that call.
+- Asking again within 30 seconds, `races` has detail `circuit open`, and the fallback answers at once.
+- After turning the switch off, the breaker stays open for up to 30 seconds. Requesting 2023 about 35 seconds later came from Jolpica again (`origin: primary`).
+
+`503` here would mean that both providers failed: the problem details name each failure. See [Fallback to OpenF1](#fallback-to-openf1) for what else changes.
+
+### 3. OpenF1 outage: 2025 without track data
+
+1. Set `Enabled` to `true`, `Api` to `openf1`, `Mode` to `Outage`, and save. If you did demo 2 just now, wait 30 seconds for Jolpica's breaker to close first.
+2. Request 2025.
+
+What it showed:
+
+- It took about 8 seconds, with `races` from `jolpica` (`origin: primary`).
+- The `track` section is `unavailable` with detail `provider error`, and each race's `track` is `null`.
+- All 24 races have `basis: weather-model`: the verdicts come from Open-Meteo alone. In the comparison, `averageSafetyCarPeriods` is `null` and `racesWithTrackData` is 0.
+- Statistics show failed OpenF1 requests.
+
+### 4. 2008 with a Wikipedia search
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races?season=2008&q=rain&sort=relevance"
+```
+
+- It took about 4 seconds, and the repeat about 2 ms.
+- The 2008 season has 18 races, and 12 of their articles match "rain". They come in Wikipedia's search order: Italy, Brazil, Belgium, Britain, Monaco, France, and so on.
+- `track` is `not-covered` with detail `OpenF1 has no data before 2023`, so every verdict has `basis: weather-model`.
+- The `search` section is `ok`. If Wikipedia's search fails, `q` gets `503` rather than an unfiltered list.
+
+### 5. Cold against warm, and the statistics
+
+Get an `admin` token, call `GET /api/statistics`, repeat the 2024 request from demo 1, and call it again. The counts do not change, because a cache hit sends nothing:
+
+```
+jolpica 5 requests, open-meteo 24, openf1 5, wikipedia 3   (before and after the repeat)
+```
+
+Every number is the same, and `failedRequests` is 0 for all four. The 2024 load is also the baseline that the anomaly detector will compare against (coming).
+
+### Slowing an API down
+
+With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 requests the season added. A slower API moves its requests into the `slow` bucket. Detecting that as an anomaly is coming.
+
+### The São Paulo 2024 detail and the anomaly recipe (coming)
+
+The detail endpoint and the anomaly background service are not built yet.
+
+## Architecture
+
+Four projects, each depending only on the ones to its left:
+
+```
+Domain  <-  Application  <-  Infrastructure  <-  Api
+```
+
+| Layer | Holds | Depends on |
+|---|---|---|
+| Domain | races, race windows, weather and track summaries, the conditions rule and the wet-versus-dry comparison: pure logic, no I/O | nothing |
+| Application | the source ports (`IRaceResultsSource` and the others), the season loader, the enrichers, the fallback, the list handler and its request parser | Domain |
+| Infrastructure | one folder per provider (HTTP clients, mappers), the resilience pipeline, caching, request statistics, auth | Application, Domain |
+| Api | endpoints, contracts, error mapping, OpenAPI, composition | all |
+
+The flow of `GET /api/races?season=2024`:
+
+1. The endpoint parses and validates the parameters (`RacesRequestParser`). A bad value gets `400`.
+2. `GetRacesHandler` asks `SeasonLoader` for the season, which starts the sources together: Jolpica's results (with the OpenF1 fallback), OpenF1's track data, and Wikipedia's season article and search.
+3. When the races arrive, the weather and article enrichers start, each under its own time limit. A failed enricher leaves its section `unavailable` and does not fail the response.
+4. `RaceAssembler` builds one record per race, computing the race window, the track and weather summaries and the verdict.
+5. The handler filters, sorts and pages the records, and adds the wet-versus-dry comparison.
+6. Each call to a provider passes through its own cache, then its HTTP pipeline: total timeout, retry, circuit breaker, rate limiter, attempt timeout, then the timing handler that feeds the statistics.
+
+A fuller walkthrough, with the checklist for adding a source, is in [docs/architecture.md](docs/architecture.md) (coming).
 
 ## Prerequisites
 
@@ -194,11 +302,177 @@ What you see in `sources`: the `races` entry names OpenF1 and the fallback, with
 - The fallback's copy is cached under its own key, and every request tries Jolpica first. Once Jolpica recovers, the response comes from it again (`origin: primary`).
 - When OpenF1 fails too, the response is `503`, and its ProblemDetails name both failures, such as "Jolpica: provider error; OpenF1 (fallback): live session lockout". If either was rate limited, `Retry-After` carries the provider's value, our rate limiter's hint, or else 60 seconds.
 
-## Endpoint reference (coming)
+## Endpoint reference
+
+Every endpoint except `POST /api/auth/token` needs `Authorization: Bearer <token>`. Errors are RFC 9457 problem details (`application/problem+json`) with a `traceId`. They never carry a stack trace. The OpenAPI document is at `/openapi/v1.json` and Scalar at `/scalar/v1`, both in Development only.
+
+### `POST /api/auth/token`
+
+Body `{"username": "...", "password": "..."}`. Returns `200` with `accessToken`, `tokenType` and `expiresAt`, `401` for wrong credentials and `429` after 10 requests a minute from one IP. See [Tokens](#tokens).
+
+### `GET /api/races`
+
+Lists one completed season's Grand Prix races. Sprints are not included.
+
+| Parameter | Meaning |
+|---|---|
+| `season` | Required. A completed season, from 2007 (`Seasons:Min`) to last year. |
+| `conditions` | `wet` or `dry`. Races without a verdict match neither. |
+| `winner` | The winner's three-letter driver code, such as `VER`. |
+| `from`, `to` | Earliest and latest race start date in UTC, `yyyy-MM-dd`, both inclusive. A range outside the season gives an empty list, not an error. |
+| `q` | Keeps the races whose Wikipedia article matches the term. Letters, digits, spaces, apostrophes and hyphens between letters, up to 100 characters. It is lower-cased, so `AND` and `OR` are not operators. |
+| `sort` | A key below, with a leading `-` for descending. The default is `date`. |
+| `page`, `pageSize` | Page from 1 (default 1) and 1 to 50 races per page (default 25). |
+
+Values are trimmed, and `conditions`, `winner` and `sort` ignore case: `conditions=Wet` and `winner= ver ` work.
+
+Sort keys:
+
+| Key | Orders by |
+|---|---|
+| `date` | the race start |
+| `relevance` | Wikipedia's search rank. Needs `q`. |
+| `rainfall` | the weather model's precipitation (mm) during the race |
+| `rainShare` | the share of the track sensor's readings that reported rain |
+| `placesMoved` | the average number of places finishers moved between grid and finish |
+| `retirements` | the number of cars that did not finish |
+| `winnerGrid` | the winner's grid position |
+| `safetyCarPeriods` | safety cars plus virtual safety cars |
+
+Races with no value for the key come last, in either direction.
+
+The response:
+
+| Field | Meaning |
+|---|---|
+| `season` | the requested season |
+| `sources` | one entry per section (`races`, `track`, `weather`, `articles`, and `search` when `q` is given): `provider`, `origin` (`primary` or `fallback`, for `races`), `status` (`ok`, `partial`, `unavailable` or `not-covered`) and a `detail` |
+| `wetVsDry` | the comparison of wet and dry races, over every race that matches the filters except `conditions` |
+| `page`, `pageSize`, `totalItems`, `totalPages` | paging |
+| `items` | the races, below |
+| `seasonArticle` | the season's Wikipedia article (`title`, `summary`, `url`), or `null` |
+
+Each item:
+
+| Field | Meaning |
+|---|---|
+| `round`, `name`, `circuit` | the round, the Grand Prix and its circuit (`name`, `locality`, `country`) |
+| `start`, `scheduledStart` | the real start when OpenF1's chequered flag gives it, and the provider's scheduled start (UTC) |
+| `winner` | `code`, `name`, `team` and the winner's `grid` position after penalties |
+| `firstOnGrid` | the car that started first after grid penalties |
+| `biggestGain` | who gained the most places (`grid`, `position`, `placesGained`) |
+| `averagePlacesMoved`, `retirements` | how far the order moved, and how many cars retired |
+| `track` | `rainShare`, `safetyCars`, `virtualSafetyCars`, `redFlags`; `null` before 2023 or when OpenF1 has nothing |
+| `weather` | `temperatureC`, `precipitationMm`, `maxWindKmh`, `maxGustKmh` over the race window; `null` without coordinates or data |
+| `conditions` | `value` (`wet` or `dry`), `basis` (`track-sensor` or `weather-model`), and both verdicts, `trackSensor` and `weatherModel`; `null` when neither exists |
+| `article` | the race's Wikipedia `title`, `summary`, `url` and `thumbnailUrl`; `null` when missing |
+
+A missing or uncomputable value is `null`, never left out. Times are UTC. Averages and shares have two decimals.
+
+Statuses:
+
+| Status | When |
+|---|---|
+| `200` | The list, including an empty one. A section that failed shows in `sources` and leaves the race data intact. |
+| `400` | A bad parameter. The problem details carry an `errors` object that names each one. |
+| `401` | A missing, expired or invalid token. |
+| `503` | No race results from any source, or `q` was given and Wikipedia's search failed. `Retry-After` is set when a provider was rate limited. |
+
+### `GET /api/statistics`
+
+Needs the `admin` role (`403` for `demo`). Returns `since`, the time the counts started, and `apis`: for each external API its `name`, `totalRequests`, `failedRequests`, `averageResponseTimeMs`, and `buckets` (`fast`, `average`, `slow`, each with a `range`, `requests` and `averageResponseTimeMs`). See [Request statistics](#request-statistics).
+
+The race detail endpoint is coming.
 
 ## Configuration reference (coming)
 
-## Behaviour (coming)
+## Behaviour
+
+### Caching
+
+- Provider calls are cached with HybridCache: an in-process cache, and Redis behind it when configured (coming). Entries live 30 days (`Cache:DefaultTtlDays`), and Wikipedia's 7 days (`Cache:WikipediaTtlDays`). A season is complete, so its results do not change.
+- What is cached: a season's results per provider, OpenF1's track data per season, Open-Meteo's weather per circuit and date range, and Wikipedia's articles, season article and searches. Keys are built with the invariant culture.
+- A failed call stores nothing, so the next request tries again.
+- A cache hit sends no request, so it does not show in `/api/statistics`.
+- The cache lives in the process. A restart clears it, and two instances each have their own.
+
+### Resilience and fallback
+
+Every outbound call goes through, from outer to inner:
+
+1. a total timeout
+2. retries with exponential backoff and jitter, for network errors, timeouts, `408`, `5xx` and a short `429`. A `Retry-After` beyond `Sources:Retry:MaxRetryAfterSeconds` (5) is not waited for.
+3. a circuit breaker per API, which opens when half of at least five calls in 30 seconds failed, and stays open for 30 seconds
+4. the API's rate limiter, shared by all callers
+5. a timeout for each attempt
+6. the timing handler for the statistics
+7. in Development only, the fault-injection handler
+8. the HTTP client
+
+The rate limiter sits inside the retry, so each attempt takes a token. Queued calls wait for their turn rather than fail, and a full queue gives `rate limited`. Neither a limiter rejection, an open circuit nor a cancellation counts toward the breaker.
+
+For results, Jolpica is tried first, and a failed season from 2023 on falls back to OpenF1: see [Fallback to OpenF1](#fallback-to-openf1) for the recipe and what changes. Every other source degrades on its own: a failed section is marked in `sources`, and the races still come back. A race whose weather failed keeps its track verdict, and one whose track data failed keeps the weather model's.
+
+To reproduce each case, use the fault-injection switch from the [Guided tour](#guided-tour): demo 2 for Jolpica and demo 3 for OpenF1. After turning the switch off, the breaker stays open for up to 30 seconds. With Redis configured (coming), a season loaded in an earlier run stays cached across restarts, so the fallback only shows for a season that is not cached.
+
+### OpenF1's live-session lockout
+
+OpenF1 answers `401` to everyone while a Formula 1 session is live, and the lockout can last hours. That is not an authentication problem, so the service reads the body: the lockout is classified as `live session lockout`. It is not retried, and it counts toward the breaker. It affects:
+
+- the track section, which becomes `unavailable` with that detail. The races still come back, with verdicts from the weather model.
+- the fallback, which cannot serve then. If Jolpica is also down, the response is `503`.
+
+The Qatar Grand Prix race on 2026-11-29 and the Abu Dhabi weekend of 2026-12-04 to 06 fall in this period. Retry after the session ends.
+
+### Request statistics
+
+Described in [Request statistics](#request-statistics) above: what counts as a request, why cancelled attempts count as failed, and why each API's counters sit behind a short lock.
+
+### Anomaly detection (coming)
+
+A background service that logs a warning when an API's recent average response time passes its baseline. The latency recipe is `Mode: Latency` from the [Guided tour](#guided-tour). The service is not built yet.
+
+### The race window and the chequered flag
+
+One window per race drives the track's rain share, the safety car counts and the weather.
+
+- **Start:** when OpenF1 has the race's chequered-flag message and the race time is known, the flag's time minus the race time. That is the real start. Otherwise it is the provider's scheduled start. That covers races before 2023, an OpenF1 outage or lockout, and a missing message.
+- **Length:** the race time, but at least 60 minutes (`Conditions:MinWindowMinutes`), or 120 (`Conditions:DefaultRaceMinutes`) when there is no race time.
+- `start` in the response is the window's start, and `scheduledStart` is the provider's.
+
+Scheduled times are wrong for a race that is delayed. São Paulo 2024 started at 15:49:58 UTC after an aborted start. The scheduled start was 17:00 in Jolpica's data. Belgium 2025 started at 14:19:59 UTC, 80 minutes after its scheduled 13:00.
+
+### The conditions rule
+
+- The **track verdict** is `wet` when the share of the sensor's readings during the window that reported rain is at least `Conditions:TrackWetMinShare` (0.08).
+- The **model verdict** is `wet` when the weather model's precipitation over the window is at least `Conditions:ModelWetMinMm` (0.15 mm).
+- `value` is the track verdict when there is one (`basis: track-sensor`), otherwise the model's (`basis: weather-model`), otherwise `null`. Both verdicts are always in the response, so a disagreement is visible.
+- Before 2023 only the model judges. It is coarse, and coarser before 2017, so treat those verdicts as indications.
+
+The two thresholds were fitted on the same 70 races of 2023 to 2025 that the service reports on. They are in-sample fits, not validations, and every race can be checked through the API. The sensor measures falling rain, not a wet track. Rain that stops before the start, but leaves the track wet, does not count. Belgium 2025 shows it: the sensor reported rain until 14:11 UTC, the race window starts at 14:19:59, so the sensor says `dry` (`rainShare` 0) while the model, with 1.65 mm over the window, says `wet`.
+
+### The comparison
+
+`wetVsDry` compares the wet and dry races of the matching races, before paging. Each group has:
+
+- the number of races, and whether that is a `smallSample` (fewer than 5, `Conditions:SmallSampleBelow`)
+- `averagePlacesMoved` and `averageRetirements`
+- `firstOnGridWinRate`, the share of races won by the car that started first
+- `averageWinnerGrid`
+- `averageSafetyCarPeriods`, over the races with track data
+
+The comparison is descriptive, not causal. A season has two or three wet races, so any difference may be chance. Here are the three seasons side by side, from `GET /api/races?season=...`:
+
+| | 2023 wet | 2023 dry | 2024 wet | 2024 dry | 2025 wet | 2025 dry |
+|---|---|---|---|---|---|---|
+| races | 3 | 19 | 3 | 21 | 2 | 22 |
+| `averagePlacesMoved` | 2.69 | 3.35 | 3.17 | 2.41 | 4.62 | 2.71 |
+| `averageRetirements` | 2.33 | 2.79 | 2.67 | 1.95 | 5 | 1.86 |
+| `firstOnGridWinRate` | 0.67 | 0.63 | 0 | 0.52 | 0.5 | 0.68 |
+| `averageWinnerGrid` | 2.67 | 2.05 | 7 | 1.9 | 2 | 1.5 |
+| `averageSafetyCarPeriods` | 0.67 | 1.26 | 1.67 | 0.81 | 3.5 | 1.05 |
+
+Every wet group is flagged `smallSample`. The 2023 wet races had fewer places moved and fewer safety cars than its dry ones, the opposite of 2024 and 2025. That is the reason to read these as description.
 
 ## Harder than it looks (coming)
 

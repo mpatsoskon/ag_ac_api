@@ -11,12 +11,15 @@ namespace RaceAggregator.Api.Contracts;
 public sealed record RaceDetailsResponse(
     int Round,
     string Name,
+    [property: Description("The real start when OpenF1's chequered flag gives it, otherwise the scheduled start (UTC).")]
     DateTime Start,
     DateTime ScheduledStart,
     CircuitResponse Circuit,
     WinnerResponse? Winner,
+    [property: Description("The car that started first after grid penalties, which isn't always the fastest qualifier.")]
     DriverResponse? FirstOnGrid,
     BiggestGainResponse? BiggestGain,
+    [property: Description("The mean number of places finishers moved between grid and finish.")]
     double? AveragePlacesMoved,
     int Retirements,
     TrackDetailsResponse? Track,
@@ -62,14 +65,14 @@ public sealed record RaceDetailsResponse(
 public sealed record ClassificationEntry(
     [property: Description("Null when the driver wasn't classified, or was disqualified.")]
     int? Position,
-    [property: Description("The provider's text: 1, 2, ... or R, D, W.")]
+    [property: Description("Jolpica's position text, such as 1, R, D or W; on the OpenF1 fallback, the position or R, D or W.")]
     string PositionText,
     ClassifiedDriverResponse Driver,
     string Team,
     int? Grid,
     [property: Description("True when the car started from the pit lane (grid 0).")]
     bool PitLaneStart,
-    [property: Description("Effective grid minus finishing position; null for a driver who didn't finish.")]
+    [property: Description("Effective grid minus finishing position; null for a driver who didn't finish or whose grid is unknown.")]
     int? PlacesGained,
     Outcome Outcome,
     string? Status,

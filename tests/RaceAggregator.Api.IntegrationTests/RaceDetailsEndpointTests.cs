@@ -108,7 +108,7 @@ public class RaceDetailsEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
 
     [Theory]
     [InlineData("/api/races/2024/31", "round")]
-    [InlineData("/api/races/2026/1", "season")]
+    [InlineData("/api/races/2006/1", "season")]
     public async Task Out_of_range_values_are_400_naming_the_parameter(string url, string parameter)
     {
         var client = await factory.CreateClientAs("demo");

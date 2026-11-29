@@ -20,6 +20,10 @@ public class ArticleTitlesTests
         ArticleTitles.Normalize("monaco Grand Prix").ShouldBe("Monaco Grand Prix");
 
     [Fact]
+    public void Season_article_is_the_world_championship_page() =>
+        ArticleTitles.SeasonArticle(2024).ShouldBe("2024 Formula One World Championship");
+
+    [Fact]
     public void Normalize_composes_to_NFC() =>
         ArticleTitles.Normalize("São Paulo").ShouldBe("São Paulo");
 

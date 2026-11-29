@@ -167,6 +167,7 @@ Enrichment sections report the same classes in their `detail`. When both results
 | A relevance search | `v1:wiki:search:{season}:{term}` | 7 days |
 
 - The page key hashes the titles, so the fallback's titles, such as "2024 São Paulo Grand Prix", get their own entry next to Jolpica's.
+- The season article's key is the season alone, the whole input of its port call: `IArticleSource.GetSeasonArticleAsync` takes no title, and the Wikipedia adapter builds it with `ArticleTitles.SeasonArticle`.
 - A port call made of several requests, such as Jolpica's result pages or OpenF1's five track calls, is cached as one result. The one inner call cached on its own is OpenF1's sessions call: both OpenF1 adapters need it, and sharing it saves a 2.3-second rate-limiter wait on the fallback path.
 - Seasons are complete, so results, track data and weather can live 30 days. Articles can be edited, so they live 7.
 

@@ -143,14 +143,13 @@ public sealed class CachedAdaptersTests
     [Fact]
     public async Task A_missing_season_article_is_cached_as_a_hit()
     {
-        const string Title = "2024 Formula One World Championship";
         var inner = Substitute.For<IArticleSource>();
-        inner.GetPageAsync(2024, Title, Arg.Any<CancellationToken>()).Returns((Article?)null);
+        inner.GetSeasonArticleAsync(2024, Arg.Any<CancellationToken>()).Returns((Article?)null);
         var cached = new CachedArticles(inner, NewCache(), Options);
 
-        (await cached.GetPageAsync(2024, Title, TestContext.Current.CancellationToken)).ShouldBeNull();
-        (await cached.GetPageAsync(2024, Title, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await cached.GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await cached.GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken)).ShouldBeNull();
 
-        await inner.Received(1).GetPageAsync(2024, Title, Arg.Any<CancellationToken>());
+        await inner.Received(1).GetSeasonArticleAsync(2024, Arg.Any<CancellationToken>());
     }
 }

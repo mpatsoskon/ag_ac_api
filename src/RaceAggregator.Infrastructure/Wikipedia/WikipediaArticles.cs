@@ -24,9 +24,9 @@ public sealed class WikipediaArticles(IHttpClientFactory http) : IArticleSource
         return new ArticleBatch([.. chunks.SelectMany(pages => pages)]);
     }
 
-    public async Task<Article?> GetPageAsync(int season, string title, CancellationToken ct)
+    public async Task<Article?> GetSeasonArticleAsync(int season, CancellationToken ct)
     {
-        var pages = await QueryAsync(http.CreateClient(ApiNames.Wikipedia), [title], ct);
+        var pages = await QueryAsync(http.CreateClient(ApiNames.Wikipedia), [ArticleTitles.SeasonArticle(season)], ct);
         return pages.FirstOrDefault()?.Article;
     }
 

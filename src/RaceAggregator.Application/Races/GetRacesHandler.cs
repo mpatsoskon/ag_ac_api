@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using RaceAggregator.Application.Ports;
 using RaceAggregator.Application.Seasons;
 using RaceAggregator.Application.Sources;
@@ -22,10 +21,7 @@ public sealed class GetRacesHandler(SeasonLoader loader, IArticleSource articles
         // The season article and the search don't need the races, so they start alongside them.
         var loading = loader.LoadAsync(request.Season, onlyRound: null, ct);
         using var wikipedia = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var seasonArticle = articles.GetPageAsync(
-            request.Season,
-            string.Create(CultureInfo.InvariantCulture, $"{request.Season} Formula One World Championship"),
-            wikipedia.Token);
+        var seasonArticle = articles.GetSeasonArticleAsync(request.Season, wikipedia.Token);
         var search = request.Term is null ? null : articles.SearchSeasonRacesAsync(request.Season, request.Term, wikipedia.Token);
         Task[] calls = search is null ? [seasonArticle] : [seasonArticle, search];
         var started = Task.WhenAll(calls);

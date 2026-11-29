@@ -17,11 +17,11 @@ public sealed class CachedArticles(IArticleSource inner, HybridCache cache, Cach
             _entry,
             cancellationToken: ct);
 
-    public async Task<Article?> GetPageAsync(int season, string title, CancellationToken ct)
+    public async Task<Article?> GetSeasonArticleAsync(int season, CancellationToken ct)
     {
         var cached = await cache.GetOrCreateAsync(
             CacheKeys.SeasonArticle(season),
-            async token => new Optional<Article>(await inner.GetPageAsync(season, title, token)),
+            async token => new Optional<Article>(await inner.GetSeasonArticleAsync(season, token)),
             _entry,
             cancellationToken: ct);
         return cached.Value;

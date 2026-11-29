@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -5,6 +6,9 @@ namespace RaceAggregator.Domain.Articles;
 
 public static partial class ArticleTitles
 {
+    public static string SeasonArticle(int season) =>
+        string.Create(CultureInfo.InvariantCulture, $"{season} Formula One World Championship");
+
     public static string FromUrl(string url)
     {
         var path = url.Split('#', '?')[0].TrimEnd('/');

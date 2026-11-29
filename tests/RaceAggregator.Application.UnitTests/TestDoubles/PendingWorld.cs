@@ -56,8 +56,8 @@ public sealed class PendingWorld
             .Returns(call => SeasonAsync("races", call.ArgAt<int>(0), call.ArgAt<CancellationToken>(1)));
         _fallback.GetSeasonAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => SeasonAsync("fallback", call.ArgAt<int>(0), call.ArgAt<CancellationToken>(1)));
-        _articles.GetPageAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => SeasonArticleAsync(call.ArgAt<string>(1), call.ArgAt<CancellationToken>(2)));
+        _articles.GetSeasonArticleAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => SeasonArticleAsync(call.ArgAt<int>(0), call.ArgAt<CancellationToken>(1)));
         _articles.SearchSeasonRacesAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => SearchAsync(call.ArgAt<CancellationToken>(2)));
     }
@@ -128,10 +128,10 @@ public sealed class PendingWorld
         _completedCalls.Enqueue(name);
     }
 
-    private async Task<Article?> SeasonArticleAsync(string title, CancellationToken ct)
+    private async Task<Article?> SeasonArticleAsync(int season, CancellationToken ct)
     {
         await LingerAsync("season-article", ct);
-        return new Article(title, null, "https://example.org", null);
+        return new Article(ArticleTitles.SeasonArticle(season), null, "https://example.org", null);
     }
 
     private async Task<ImmutableArray<string>> SearchAsync(CancellationToken ct)

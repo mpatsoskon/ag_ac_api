@@ -146,7 +146,7 @@ public class GetRacesHandlerTests
         var articles = Substitute.For<IArticleSource>();
         articles.GetPagesAsync(2024, Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new ArticleBatch([Found("2024 Bahrain Grand Prix")]));
-        articles.GetPageAsync(2024, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((Article?)null);
+        articles.GetSeasonArticleAsync(2024, Arg.Any<CancellationToken>()).Returns((Article?)null);
 
         await Should.ThrowAsync<OperationCanceledException>(
             Handler(articles, Race(1, "2024 Bahrain Grand Prix")).HandleAsync(Season2024, client.Token));
@@ -158,7 +158,7 @@ public class GetRacesHandlerTests
         var articles = Substitute.For<IArticleSource>();
         articles.GetPagesAsync(2024, Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new ArticleBatch([Found("2024 Bahrain Grand Prix")]));
-        articles.GetPageAsync(2024, "2024 Formula One World Championship", Arg.Any<CancellationToken>())
+        articles.GetSeasonArticleAsync(2024, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<Article?>(new SourceUnavailableException("wikipedia", SourceFailure.Timeout)));
 
         var result = await Handler(articles, Race(1, "2024 Bahrain Grand Prix"))

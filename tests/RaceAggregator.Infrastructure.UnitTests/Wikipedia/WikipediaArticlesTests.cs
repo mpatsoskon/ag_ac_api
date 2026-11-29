@@ -128,7 +128,7 @@ public class WikipediaArticlesTests
     {
         var handler = new ScriptedHandler().Route("w/api.php", (HttpStatusCode.OK, "wikipedia/season-2024.json"));
 
-        var article = await Create(handler).GetPageAsync(2024, "2024 Formula One World Championship", TestContext.Current.CancellationToken);
+        var article = await Create(handler).GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken);
 
         article.ShouldNotBeNull().Title.ShouldBe("2024 Formula One World Championship");
         article.Url.ShouldBe("https://en.wikipedia.org/wiki/2024_Formula_One_World_Championship");
@@ -137,11 +137,13 @@ public class WikipediaArticlesTests
     }
 
     [Fact]
-    public async Task A_missing_page_is_null()
+    public async Task A_missing_season_article_is_null()
     {
-        var handler = new ScriptedHandler().Route("w/api.php", (HttpStatusCode.OK, "wikipedia/pages-batch.json"));
+        var handler = new ScriptedHandler().Route("w/api.php", Json("""
+            {"query":{"pages":[{"title":"2024 Formula One World Championship","missing":true,"fullurl":"https://en.wikipedia.org/wiki/2024_Formula_One_World_Championship"}]}}
+            """));
 
-        var article = await Create(handler).GetPageAsync(2024, "2024 Atlantis Grand Prix", TestContext.Current.CancellationToken);
+        var article = await Create(handler).GetSeasonArticleAsync(2024, TestContext.Current.CancellationToken);
 
         article.ShouldBeNull();
     }

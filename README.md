@@ -179,7 +179,7 @@ with `failedRequests` 0 for all four. The 2024 load is also the baseline that th
 
 ### Slowing an API down
 
-With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 Open-Meteo requests that season sent: 22 races, plus 3 attempts that failed and were retried. A slower API moves its requests into the `slow` bucket. The anomaly recipe below turns that slowdown into a warning.
+With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent, and the wait counts in the time the statistics record. Loading a fresh season (2021) with Open-Meteo at 400 ms makes each of that season's Open-Meteo calls about 400 ms slower than usual, so in `/api/statistics` they land in the `slow` bucket and raise Open-Meteo's average response time. The average covers every call since the service started, so how far it rises depends on how many normal calls came before. The anomaly recipe below turns that slowdown into a warning.
 
 ### The São Paulo 2024 detail
 
@@ -230,8 +230,8 @@ Domain  <-  Application  <-  Infrastructure  <-  Api
 
 The flow of `GET /api/races?season=2024`:
 
-1. The endpoint parses and validates the parameters (`RacesRequestParser`). A bad value gets `400`.
-2. `GetRacesHandler` asks `SeasonLoader` for the season, which starts the sources together: Jolpica's results (with the OpenF1 fallback), OpenF1's track data, and Wikipedia's season article and search.
+1. The endpoint binds the parameters and passes them to `GetRacesHandler`, which validates them with `RacesRequestParser`. A bad value gets `400`.
+2. The handler asks `SeasonLoader` for the season, which starts Jolpica's results (with the OpenF1 fallback) and OpenF1's track data together. Alongside them, the handler starts Wikipedia's season article and, when `q` is given, the search.
 3. When the races arrive, the weather and article enrichers start, each under its own time limit. A failed enricher leaves its section `unavailable` and does not fail the response.
 4. `RaceAssembler` builds one record per race, computing the race window, the track and weather summaries and the verdict.
 5. The handler filters, sorts and pages the records, and adds the wet-versus-dry comparison.
@@ -465,7 +465,7 @@ The defaults are in `src/RaceAggregator.Api/appsettings.json`, and Development a
 
 ### Per API
 
-Each API has the same settings under `Sources:Jolpica`, `Sources:OpenF1`, `Sources:OpenMeteo` and `Sources:Wikipedia`, plus one or two of its own.
+Each API has the same settings under `Sources:Jolpica`, `Sources:OpenF1`, `Sources:OpenMeteo` and `Sources:Wikipedia`, plus one of its own.
 
 | Key | Jolpica | OpenF1 | Open-Meteo | Wikipedia | Why |
 |---|---|---|---|---|---|
@@ -482,7 +482,7 @@ Each API has the same settings under `Sources:Jolpica`, `Sources:OpenF1`, `Sourc
 | `MaxConcurrency` | | | `8` | | Weather calls in flight at once for one season. |
 | `MaxInFlight` | | | | `3` | Wikimedia allows at most 3 requests at a time. |
 
-The bucket refills on a fixed timer whether or not tokens are spent, so the most calls in any window is a full bucket plus every refill inside it. The defaults keep each API at or under its provider's limit even then:
+The bucket refills on a fixed timer whether or not tokens are spent, so the most calls in any window is a full bucket plus every refill inside it. The defaults keep each API at or under its provider's per-second and per-minute limits even then:
 
 | API | Worst case per second / per minute | Provider's limit |
 |---|---|---|
@@ -491,7 +491,7 @@ The bucket refills on a fixed timer whether or not tokens are spent, so the most
 | Open-Meteo | 15 / 310 | 600 per minute, 5,000 per hour and 10,000 per day |
 | Wikipedia | 4 / 63 | 200 per minute with a contact in the User-Agent, at most 3 at a time |
 
-Hourly and daily allowances are left to the cache, since each season costs each API a few calls, once. Loading many new seasons in quick succession can still use up Jolpica's: on 2026-11-29, six seasons requested one after another drew `429` from Jolpica after about 20 calls in 40 seconds. Jolpica asked to wait longer than 5 seconds, so the calls were not retried, and the two seasons before 2023 came back as `503` with "Jolpica: rate limited". Both loaded normally a few minutes later.
+Hourly and daily allowances are left to the cache, since each season costs each API a few calls, once. Jolpica's short-window limit appears tighter than documented, though: on 2026-11-29, six seasons requested one after another drew `429` from Jolpica after about 20 calls in 40 seconds, within both of its documented limits. Jolpica asked to wait longer than 5 seconds, so the calls were not retried, and the two seasons before 2023 came back as `503` with "Jolpica: rate limited". Both loaded normally a few minutes later.
 
 ### Enrichment, cache and conditions
 
@@ -506,7 +506,7 @@ Hourly and daily allowances are left to the cache, since each season costs each 
 | `Conditions:ModelWetMinMm` | `0.15` | The model calls a race `wet` at this much precipitation over the window. On 2023 to 2025 it then agrees with the sensor on 66 of the 70 races; the four others are listed under [Known limitations](#known-limitations). |
 | `Conditions:MinWindowMinutes` | `60` | The shortest race window. Spa 2021 was 3 minutes 27 seconds behind the safety car; over 60 minutes the model sees 0.4 mm and calls it `wet`. |
 | `Conditions:DefaultRaceMinutes` | `120` | The window's length when the winner's race time is unknown. |
-| `Conditions:SmallSampleBelow` | `5` | A wet or dry group with fewer races is flagged `smallSample`. A season has two or three wet races. |
+| `Conditions:SmallSampleBelow` | `5` | A wet or dry group with fewer races is flagged `smallSample`. The 2023 to 2025 seasons had two or three wet races each. |
 
 ### Statistics and anomaly detection
 
@@ -564,7 +564,8 @@ Every outbound call goes through, from outer to inner:
 5. a timeout for each attempt
 6. the timing handler for the statistics
 7. in Development only, the fault-injection handler
-8. the HTTP client
+8. for OpenF1 only, the classifier, which turns the live-session `401` into `live session lockout` and "No results found." into an empty list
+9. the HTTP client
 
 The rate limiter sits inside the retry, so each attempt takes a token. Queued calls wait for their turn rather than fail, and a full queue gives `rate limited`. Neither a limiter rejection, an open circuit nor a cancellation counts toward the breaker.
 
@@ -625,7 +626,7 @@ The two thresholds were fitted on the same 70 races of 2023 to 2025 that the ser
 - `averageWinnerGrid`
 - `averageSafetyCarPeriods`, over the races with track data
 
-The comparison is descriptive, not causal. A season has two or three wet races, so any difference may be chance. Here are the three seasons side by side, from `GET /api/races?season=...`:
+The comparison is descriptive, not causal. The 2023 to 2025 seasons had two or three wet races each, so any difference may be chance. Here are the three seasons side by side, from `GET /api/races?season=...`:
 
 | | 2023 wet | 2023 dry | 2024 wet | 2024 dry | 2025 wet | 2025 dry |
 |---|---|---|---|---|---|---|
@@ -640,7 +641,7 @@ Every wet group is flagged `smallSample`. The 2023 wet races had fewer places mo
 
 ## Harder than it looks
 
-- **Weighting rain by overlap.** Open-Meteo's hourly precipitation is the total for the hour before its timestamp, so a race starting at 13:30 gets half of the 14:00 total and half of the 15:00 one. Each total is weighted by the share of its hour inside the window, so every window counts exactly its own length of rain, whatever the start minute. A maximum can't be weighted, so gusts take every hour that overlaps. [WeatherCalculatorTests](tests/RaceAggregator.Domain.UnitTests/Weather/WeatherCalculatorTests.cs)
+- **Weighting rain by overlap.** Open-Meteo's hourly precipitation is the total for the hour before its timestamp, so a 60-minute window from 13:30 gets half of the 14:00 total and half of the 15:00 one. Each total is weighted by the share of its hour inside the window, so every window counts exactly its own length of rain, whatever the start minute. A maximum can't be weighted, so gusts take every hour that overlaps. [WeatherCalculatorTests](tests/RaceAggregator.Domain.UnitTests/Weather/WeatherCalculatorTests.cs)
 - **The chequered-flag window.** A scheduled start is wrong for a delayed or restarted race, so for races with OpenF1 data the window starts at the chequered flag minus the winner's race time: São Paulo 2024 starts at 15:49:58, not at Jolpica's 17:00. A 60-minute floor keeps Spa 2021, 3 minutes 27 seconds behind the safety car, from reading `dry`. [RaceWindowsTests](tests/RaceAggregator.Domain.UnitTests/Windows/RaceWindowsTests.cs)
 - **Jolpica's Las Vegas date.** Jolpica pairs the 2024 Las Vegas race's local date with its UTC time, which puts the start a day early. The race is matched to the closest OpenF1 race session within 48 hours, and its weather call covers the day before and the day after the scheduled date, so both still find the race. [TrackEnricherTests](tests/RaceAggregator.Application.UnitTests/Seasons/TrackEnricherTests.cs), [WeatherEnricherTests](tests/RaceAggregator.Application.UnitTests/Seasons/WeatherEnricherTests.cs)
 - **OpenF1's key ranges.** OpenF1's session keys aren't in date order: 2025's race keys rise from 9693 (Melbourne) to 10033 (Miami), then fall to 9839 (Abu Dhabi). The ranged calls for weather and race control therefore span the lowest to the highest key of the season's sessions, and rows from other sessions are dropped by key. [OpenF1TrackDataTests](tests/RaceAggregator.Infrastructure.UnitTests/OpenF1/OpenF1TrackDataTests.cs)
@@ -680,12 +681,13 @@ It runs four projects: unit tests for Domain, Application and Infrastructure, an
   - weather is unavailable
 - **Gusts:** the maximum gust is taken over every hour that overlaps the race, so it can include up to an hour on each side of the race.
 - **Per instance:** statistics, rate limits and the in-memory cache are per instance.
+- **Wikipedia page batches** succeed or fail together: if one batch of 20 titles still fails after its retries, the `articles` section is `unavailable` for that request, even for races whose batch arrived. Failures aren't cached, so the next request tries again.
 
 ## F1 glossary
 
 | Term | Meaning |
 |---|---|
-| Grid | The starting order, one slot per car, set by qualifying and then by penalties. `grid` in the responses is the slot a car actually started from. |
+| Grid | The starting order, one slot per car, set by qualifying and then by penalties. `winner.grid` and `biggestGain.grid` are the effective grid, where a pit-lane start counts as starting behind every car that started. In the detail, each classification entry's `grid` is the provider's value: 0 marks a pit-lane start (see `pitLaneStart`) or a car that never started. |
 | Pole | Pole position: first place on the grid, normally taken by the fastest driver in qualifying. A grid penalty can move that driver back, so the responses name `firstOnGrid`, the car that actually started first. |
 | Pit-lane start | Starting from the pit lane instead of a grid slot, usually because the car was changed after qualifying. The car joins once the field has passed. Jolpica gives it grid 0, and the service counts it as starting behind every car that started. |
 | Safety car | A car that leads the field at reduced speed after an incident, with no overtaking, until the track is safe. `safetyCars` counts its deployments during the race. |

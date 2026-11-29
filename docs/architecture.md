@@ -17,7 +17,7 @@ Domain  <-  Application  <-  Infrastructure  <-  Api
 | `RaceAggregator.Infrastructure` | one folder per provider (options, DTOs, adapter, registration), the HTTP pipeline, the cached decorators, the statistics store, the anomaly monitor, JWT issuing and the demo users | Application, Domain |
 | `RaceAggregator.Api` | `Program.cs`, the endpoints, the response contracts, error mapping, OpenAPI, and the composition root | Application, Infrastructure |
 
-- Application never sees `IOptions`. Its settings are plain records (`RacesSettings`, `TrackSettings`, `WeatherSettings`, `FallbackSettings` and the others), built from the validated options in `src/RaceAggregator.Api/Composition/ApplicationServices.cs` and `src/RaceAggregator.Infrastructure/DependencyInjection.cs`.
+- Application never sees `IOptions`. Its settings are plain records (`RacesSettings`, `TrackSettings`, `WeatherSettings`, `FallbackSettings` and the others), built from the validated options in `src/RaceAggregator.Api/Composition/ApplicationServices.cs`, `src/RaceAggregator.Infrastructure/DependencyInjection.cs`, and `src/RaceAggregator.Infrastructure/Caching/CachingRegistration.cs` for `FallbackSettings`.
 - Endpoints call their handler directly. There is no mediator and no layer that only forwards calls: `GET /api/statistics` reads the statistics store itself.
 - Responses are records in `src/RaceAggregator.Api/Contracts`, strongly typed, with no `object` or dictionary bags.
 
@@ -97,7 +97,7 @@ The new section appears in `sources` with no further change, because the loader 
 ## Results: two providers behind one port
 
 - `IRaceResultsSource` (`src/RaceAggregator.Application/Ports/IRaceResultsSource.cs`) has two adapters, `JolpicaRaceResults` and `OpenF1RaceResults`, each behind its own `CachedRaceResults`. Swapping a provider looks the same: a new adapter for the same port.
-- `FallbackRaceResults` (`src/RaceAggregator.Application/Sources/FallbackRaceResults.cs`) runs the order: Jolpica, then OpenF1 for seasons from `Sources:OpenF1:FirstSeason` (2023), then a `ResultsUnavailableException` carrying both failures, which becomes the `503`. An empty season from Jolpica counts as a failure.
+- `FallbackRaceResults` (`src/RaceAggregator.Application/Sources/FallbackRaceResults.cs`) runs the order: Jolpica, then OpenF1 for seasons from `Sources:OpenF1:FirstSeason` (2023), then a `ResultsUnavailableException` carrying each provider's failure, which becomes the `503`. An empty season from Jolpica counts as a failure.
 - It returns the season with its provider, its origin (`primary` or `fallback`) and Jolpica's failure, which become the `races` entry in `sources`.
 - Every request asks Jolpica first, and each provider's copy is cached under its own key. A season once served by the fallback therefore comes from Jolpica again as soon as Jolpica answers.
 - The OpenF1 results adapter and the track data adapter share one named client, one rate limiter, one breaker, and the season's sessions call (`OpenF1Sessions`).
@@ -245,11 +245,11 @@ HybridCache runs a miss on the thread pool without the request's execution conte
 
 - **Context:** Wikimedia allows about 200 requests a minute to a client with a contact in its User-Agent, at most 3 at a time, and about 10 a minute without a contact. The REST summary endpoint takes one call per race.
 - **Decision:** the Action API, with up to 20 titles per call (its limit for intro extracts) and redirects resolved. The season article and the relevance search take one call each. The User-Agent carries the repository's URL as the contact.
-- **Consequences:** a season's race articles take 2 calls instead of about 24, plus one for the season article and one per new search term. Titles are normalised and redirects resolved, so search hits match races by their resolved page title.
+- **Consequences:** a season's race articles take 2 calls instead of about 24, plus one for the season article and one per new search term. Titles are normalised and redirects resolved, so search hits match races by their resolved page title. The batches succeed or fail together: one that still fails after its retries leaves the `articles` section `unavailable` for that request, and since failures aren't cached, the next request tries again. Caching each batch on its own would avoid that, for more code than a failure that outlasts the retries is worth.
 
 ### Sprints and driver rankings left out
 
-- **Context:** sprints are separate, shorter races with their own results. A season has two or three wet races, so a ranking of drivers who gain in the rain would mostly rank drivers who qualified badly.
+- **Context:** sprints are separate, shorter races with their own results. The 2023 to 2025 seasons had two or three wet races each, so a ranking of drivers who gain in the rain would mostly rank drivers who qualified badly.
 - **Decision:** only Grand Prix races appear, and no individual driver is ranked.
 - **Consequences:** the comparison describes groups of races, not drivers. Sprint weather isn't covered.
 

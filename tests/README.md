@@ -1,6 +1,6 @@
 # Test samples
 
-The adapter and end-to-end tests read real provider responses, trimmed to a few rows, from the `Samples/` folders. Each folder keeps its source's licence:
+The adapter and end-to-end tests read real provider responses from the `Samples/` folders. Some are trimmed to one or two races, and others are whole responses, such as the end-to-end OpenF1 weather readings for the São Paulo and Las Vegas 2024 weekends. Each folder keeps its source's licence:
 
 - `RaceAggregator.Infrastructure.UnitTests/Samples/jolpica/`: [Jolpica-F1](https://github.com/jolpica/jolpica-f1), the successor to the Ergast Developer API, whose data comes from Ergast's database. Attributed to Jolpica-F1 / Ergast.
 - `RaceAggregator.Infrastructure.UnitTests/Samples/openf1/`: [OpenF1](https://openf1.org), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). OpenF1 is unofficial and not associated with Formula 1.

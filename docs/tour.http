@@ -47,6 +47,10 @@ Authorization: Bearer {{token}}
 GET {{host}}/api/statistics
 Authorization: Bearer {{adminToken}}
 
+### The São Paulo 2024 detail: classification, race control and hourly weather
+GET {{host}}/api/races/2024/21
+Authorization: Bearer {{token}}
+
 ### Slowing an API: Latency adds DelayMs to every attempt for one API
 # Set { "Enabled": true, "Api": "open-meteo", "Mode": "Latency", "DelayMs": 400 }, load a fresh season,
 # and compare Open-Meteo's averageResponseTimeMs in the statistics.

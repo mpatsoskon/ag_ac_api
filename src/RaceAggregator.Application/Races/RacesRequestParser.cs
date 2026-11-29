@@ -35,16 +35,13 @@ public static partial class RacesRequestParser
     {
         var errors = new Dictionary<string, string[]>();
 
-        // A season counts as completed from 1 January of the following year.
-        var lastSeason = todayUtc.Year - 1;
         if (query.Season is null)
         {
             errors["season"] = ["season is required."];
         }
-        else if (query.Season < minSeason || query.Season > lastSeason)
+        else if (CompletedSeasons.Check(query.Season.Value, todayUtc, minSeason) is { } seasonError)
         {
-            errors["season"] =
-                [string.Create(CultureInfo.InvariantCulture, $"season must be between {minSeason} and {lastSeason}.")];
+            errors["season"] = [seasonError];
         }
 
         var conditions = query.Conditions is null ? null : ParseConditions(query.Conditions);

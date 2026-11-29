@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using RaceAggregator.Application.RaceDetails;
 using RaceAggregator.Application.Races;
 using RaceAggregator.Application.Seasons;
 using RaceAggregator.Domain.Conditions;
@@ -52,6 +53,7 @@ public static class ApplicationServices
         services.AddSingleton<IRaceEnricher, ArticlesEnricher>();
         services.AddSingleton<SeasonLoader>();
         services.AddSingleton<GetRacesHandler>();
+        services.AddSingleton<GetRaceDetailsHandler>();
         return services;
     }
 }

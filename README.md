@@ -181,9 +181,23 @@ with `failedRequests` 0 for all four. The 2024 load is also the baseline that th
 
 With `Mode` set to `Latency`, every attempt for the chosen API waits `DelayMs` before it is sent. Loading a fresh season (2021) with Open-Meteo at 400 ms raised its average response time in `/api/statistics` from 192.57 ms to 275.43 ms over the 25 Open-Meteo requests that season sent: 22 races, plus 3 attempts that failed and were retried. A slower API moves its requests into the `slow` bucket. Detecting that as an anomaly is coming.
 
-### The São Paulo 2024 detail and the anomaly recipe (coming)
+### The São Paulo 2024 detail
 
-The detail endpoint and the anomaly background service are not built yet.
+```bash
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5080/api/races/2024/21"
+```
+
+Round 21 of 2024 is the rain-hit São Paulo race that Verstappen won from 17th on the grid. This request was answered in about 7 seconds on a cold cache, with 2024 not loaded before.
+
+- `classification[0]` is VER with `grid` 17 and `placesGained` 16. Disqualified and retired drivers come after the finishers, in the provider's order, with `position` `null`.
+- `raceControl` holds a virtual safety car, two safety cars and a `red-flag`, each with its lap and OpenF1's message.
+- `track` adds `rainReadings` 97 of `readings` 127, and the times of the first and last rainy reading.
+- `weather.hourly` holds the readings from one hour before the start to one hour after the end.
+- All four `sources` entries are `ok`.
+
+### The anomaly recipe (coming)
+
+The anomaly background service is not built yet.
 
 ## Architecture
 
@@ -383,7 +397,29 @@ Statuses:
 
 Needs the `admin` role (`403` for `demo`). Returns `since`, the time the counts started, and `apis`: for each external API its `name`, `totalRequests`, `failedRequests`, `averageResponseTimeMs`, and `buckets` (`fast`, `average`, `slow`, each with a `range`, `requests` and `averageResponseTimeMs`). See [Request statistics](#request-statistics).
 
-The race detail endpoint is coming.
+### `GET /api/races/{season}/{round}`
+
+One race in full. `season` follows the list's rule: a completed season, from `Seasons:Min` (2007) to last year. `round` is the race's round number, 1 to 30, the same value as `items[].round`. Both bind as typed values, so a malformed one such as `abc` is a `400`, not a `404`.
+
+The response has every field of a list item, in the same order, then:
+
+| Field | Meaning |
+|---|---|
+| `classification` | one entry per driver in finishing order, unclassified drivers last (in the provider's order): `position` (`null` when not classified or disqualified), `positionText` (`1`, `2`, ... or `R`, `D`, `W`), `driver` (`code`, `name`), `team`, `grid`, `pitLaneStart` (a car with grid 0 that started), `placesGained` (`null` for a driver who did not finish), `outcome` (`finished`, `retired`, `disqualified` or `did-not-start`), `status` (the provider's text, `null` on fallback) and `laps` |
+| `raceControl` | the safety cars, virtual safety cars and red flags inside the race window: `time`, `lap`, `kind` (`safety-car`, `virtual-safety-car` or `red-flag`) and OpenF1's `message`. Empty without track data. |
+| `track` | the list's fields plus `rainReadings`, `readings`, `firstRainAt` and `lastRainAt` |
+| `weather` | the list's fields plus `hourly`: `time`, `temperatureC`, `precipitationMm`, `windKmh`, `gustKmh` and `weatherCode`, from one hour before the start to one hour after the end |
+| `sources` | the status of `races`, `track`, `weather` and `articles`, as in the list |
+
+The detail loads the season through the same cache as the list, so it makes one weather call for the race and reuses the season's article batch.
+
+| Status | When |
+|---|---|
+| `200` | The race. A section that failed shows in `sources` and leaves the race data intact. |
+| `400` | `season` or `round` out of range, or not a number. |
+| `401` | A missing, expired or invalid token. |
+| `404` | The season has no such round: "Season 2024 has no round 30." |
+| `503` | No race results from any source. `Retry-After` is set when a provider was rate limited. |
 
 ## Configuration reference (coming)
 

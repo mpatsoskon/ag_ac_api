@@ -58,8 +58,8 @@ GET {{host}}/api/races?season=2021
 Authorization: Bearer {{token}}
 
 ### The anomaly recipe: a slowdown becomes a warning in the log
-# 1. Start the service, then run request 1 (2024) so Open-Meteo has a 24-call baseline.
-#    For a quick demo start with AnomalyDetection__WindowMinutes=1 and wait 2 minutes; otherwise wait 6.
+# 1. Start a fresh service (for a quick demo with AnomalyDetection__WindowMinutes=1), then run request 1 (2024)
+#    so Open-Meteo has a 24-call baseline. Wait 6 minutes, or 2 with the quick demo.
 # 2. Set { "Enabled": true, "Api": "open-meteo", "Mode": "Latency", "DelayMs": 400 } and save while the service runs.
 # 3. Run this request. The warning "Latency anomaly for open-meteo" appears in the service log within a minute.
 # 4. Set Enabled back to false.

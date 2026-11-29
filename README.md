@@ -199,12 +199,12 @@ Round 21 of 2024 is the rain-hit São Paulo race that Verstappen won from 17th o
 
 Caching keeps call volumes low, so an API almost never slows down during a review. The fault-injection switch makes it happen on demand.
 
-1. Load a 24-race season, such as 2024 in the quick start. Its 24 Open-Meteo calls form the baseline. An 18-race season cannot reach the minimum of 20 baseline requests.
-2. Wait at least 6 minutes, so the baseline is older than the 5-minute window. For a quicker demo, start the app with `AnomalyDetection__WindowMinutes=1` and wait 2 minutes.
-3. Set `Diagnostics:FaultInjection:Enabled` to `true` in `src/RaceAggregator.Api/appsettings.Development.json` and save it while the app runs. The defaults are `open-meteo`, `Latency` and 400 ms.
-4. Load a season that has not been loaded yet, such as 2022. The warning appears in the log on the next tick, within a minute.
+1. Start from a fresh process, so that no slowed calls are in the baseline. For a quicker demo, start it with `AnomalyDetection__WindowMinutes=1`. Then load a 24-race season, such as 2024 in the quick start. Its 24 Open-Meteo calls form the baseline. An 18-race season cannot reach the minimum of 20 baseline requests.
+2. Wait at least 6 minutes, so the baseline is older than the 5-minute window, or 2 minutes with `WindowMinutes=1`.
+3. In `src/RaceAggregator.Api/appsettings.Development.json`, set `Diagnostics:FaultInjection:Enabled` to `true`, `Api` to `open-meteo`, `Mode` to `Latency` and `DelayMs` to 400, and save it while the app runs. Earlier demos may have left other values there.
+4. Load a season that has not been loaded yet, such as 2022. The warning appears in the log within a minute.
 
-With `WindowMinutes=1`, this run logged the warning on the first tick after the 2022 load, within 43 seconds of the load finishing:
+With `WindowMinutes=1`, this run logged the warning within a minute of the 2022 load:
 
 ```
 warn: RaceAggregator.Infrastructure.Anomalies.AnomalyMonitor[1938803594]

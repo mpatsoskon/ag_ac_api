@@ -1,7 +1,7 @@
 using RaceAggregator.Application.Anomalies;
 using RaceAggregator.Application.Statistics;
 
-namespace RaceAggregator.Application.UnitTests.Statistics;
+namespace RaceAggregator.Application.UnitTests.Anomalies;
 
 public sealed class AnomalyRuleTests
 {

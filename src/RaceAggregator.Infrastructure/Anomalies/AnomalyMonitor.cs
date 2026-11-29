@@ -11,7 +11,7 @@ public sealed class AnomalyMonitorOptions
 {
     public const string SectionName = "AnomalyDetection";
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 3600)]
     public int IntervalSeconds { get; set; } = 60;
 
     [Range(1, 60)]
@@ -56,6 +56,12 @@ public sealed partial class AnomalyMonitor(
         catch (OperationCanceledException)
         {
         }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        _timer?.Dispose();
     }
 
     public override void Dispose()

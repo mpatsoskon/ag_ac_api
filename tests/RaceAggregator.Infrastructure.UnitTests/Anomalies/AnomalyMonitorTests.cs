@@ -81,7 +81,7 @@ public sealed class AnomalyMonitorTests
         }
         finally
         {
-            await monitor.StopAsync(CancellationToken.None);
+            await monitor.StopAsync(TestContext.Current.CancellationToken);
         }
     }
 }

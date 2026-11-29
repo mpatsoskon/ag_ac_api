@@ -58,9 +58,9 @@ public class WeatherEnricherTests
         .GetHourlyAsync(location, Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
         .Returns([.. readings]);
 
-    private void Fails(GeoPoint location) => _weather
+    private void Fails(GeoPoint location, SourceFailure failure = SourceFailure.ProviderError) => _weather
         .GetHourlyAsync(location, Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
-        .Returns(Task.FromException<ImmutableArray<HourlyReading>>(new SourceUnavailableException("open-meteo", SourceFailure.ProviderError)));
+        .Returns(Task.FromException<ImmutableArray<HourlyReading>>(new SourceUnavailableException("open-meteo", failure)));
 
     private static async Task<ImmutableArray<HourlyReading>> UntilCancelled(CancellationToken cancellation)
     {
@@ -145,8 +145,30 @@ public class WeatherEnricherTests
         var enrichment = await Enricher().EnrichAsync(Context(null, SaoPaulo(), LasVegas()), TestContext.Current.CancellationToken);
 
         enrichment.Status.ShouldBe(new SectionStatus(
-            "weather", "open-meteo", null, SectionState.Unavailable, "weather fetch failed for 2 of 2 races"));
+            "weather", "open-meteo", null, SectionState.Unavailable, "provider error"));
         enrichment.Contributions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Every_race_failing_the_same_way_reports_that_failure()
+    {
+        Fails(SaoPauloPoint, SourceFailure.CircuitOpen);
+        Fails(LasVegasPoint, SourceFailure.CircuitOpen);
+
+        var enrichment = await Enricher().EnrichAsync(Context(null, SaoPaulo(), LasVegas()), TestContext.Current.CancellationToken);
+
+        enrichment.Status.ShouldBe(new SectionStatus("weather", "open-meteo", null, SectionState.Unavailable, "circuit open"));
+    }
+
+    [Fact]
+    public async Task Every_race_failing_differently_is_a_provider_error()
+    {
+        Fails(SaoPauloPoint, SourceFailure.CircuitOpen);
+        Fails(LasVegasPoint, SourceFailure.RateLimited);
+
+        var enrichment = await Enricher().EnrichAsync(Context(null, SaoPaulo(), LasVegas()), TestContext.Current.CancellationToken);
+
+        enrichment.Status.ShouldBe(new SectionStatus("weather", "open-meteo", null, SectionState.Unavailable, "provider error"));
     }
 
     [Fact]

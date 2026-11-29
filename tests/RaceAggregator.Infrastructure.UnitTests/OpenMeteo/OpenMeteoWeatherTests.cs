@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using RaceAggregator.Application.Ports;
+using RaceAggregator.Application.Seasons;
 using RaceAggregator.Application.Sources;
 using RaceAggregator.Domain.Races;
 using RaceAggregator.Infrastructure.Http;
@@ -84,5 +85,47 @@ public class OpenMeteoWeatherTests
 
         failure.Failure.ShouldBe(SourceFailure.ProviderError);
         handler.Calls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"hourly":{}}""")]
+    [InlineData("""{"hourly":{"time":[1730505600,1730509200],"temperature_2m":[1.0,2.0],"precipitation":[0.0,0.0],"wind_speed_10m":[1.0,2.0],"wind_gusts_10m":[1.0,2.0]}}""")]
+    [InlineData("""{"hourly":{"time":[1730505600,1730509200],"temperature_2m":[1.0],"precipitation":[0.0,0.0],"wind_speed_10m":[1.0,2.0],"wind_gusts_10m":[1.0,2.0],"weather_code":[1,2]}}""")]
+    public async Task A_malformed_body_is_a_provider_error(string body)
+    {
+        var handler = new ScriptedHandler().Route("v1/archive", Json(body));
+
+        var failure = await Should.ThrowAsync<SourceUnavailableException>(
+            () => Create(handler).GetHourlyAsync(Interlagos, From, To, TestContext.Current.CancellationToken));
+
+        failure.Failure.ShouldBe(SourceFailure.ProviderError);
+    }
+
+    [Fact]
+    public async Task One_malformed_body_leaves_the_other_races_in_a_partial_section()
+    {
+        var handler = new ScriptedHandler()
+            .Route("v1/archive?latitude=1&", Json("{}"))
+            .Route("v1/archive?latitude=2&", (HttpStatusCode.OK, "openmeteo/interlagos-2024-11-02-2024-11-04.json"));
+        var enricher = new WeatherEnricher(Create(handler), new WeatherSettings(8, TimeSpan.FromSeconds(30)));
+        Race Race(int round, double latitude) => new(
+            2024, round, $"Round {round}", DateTimeOffset.Parse("2024-11-03T17:00:00Z"), null,
+            new Circuit("Circuit", "Town", "Country", new GeoPoint(latitude, 0)), $"Round {round}", []);
+        var races = new[] { Race(1, 1), Race(2, 2) };
+        var context = new EnrichmentContext(
+            2024,
+            null,
+            Task.FromResult(new Sourced<Season>(new Season(2024, [.. races]), "jolpica", DataOrigin.Primary, null)),
+            TestContext.Current.CancellationToken);
+
+        var enrichment = await enricher.EnrichAsync(context, TestContext.Current.CancellationToken);
+
+        enrichment.Status.Status.ShouldBe(SectionState.Partial);
+        enrichment.Status.Detail.ShouldBe("weather fetch failed for 1 of 2 races");
+        enrichment.Contributions.Keys.ShouldBe([2]);
+        var builder = new RaceRecordBuilder(races[1]);
+        enrichment.Contributions[2](builder);
+        builder.Hourly.Length.ShouldBe(72);
     }
 }

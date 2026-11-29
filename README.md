@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags), and with it the wet or dry verdict and the wet-versus-dry comparison. For every season it adds Open-Meteo's hourly weather at each circuit. Articles, search, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Articles, search, the OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 

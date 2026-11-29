@@ -31,10 +31,11 @@ public sealed class WeatherEnricher(IWeatherSource weather, WeatherSettings sett
         }
 
         var fetched = new ConcurrentDictionary<int, ImmutableArray<HourlyReading>>();
+        var failures = new ConcurrentDictionary<int, SourceFailure>();
         using var slots = new SemaphoreSlim(settings.MaxConcurrency);
         try
         {
-            await Task.WhenAll(races.Select(race => FetchAsync(race, slots, fetched, cancellation)));
+            await Task.WhenAll(races.Select(race => FetchAsync(race, slots, fetched, failures, cancellation)));
         }
         catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
         {
@@ -45,20 +46,26 @@ public sealed class WeatherEnricher(IWeatherSource weather, WeatherSettings sett
                 : With(SectionState.Partial, SourceFailureText.Describe(SourceFailure.Timeout), finished);
         }
 
-        var failed = races.Count - fetched.Count;
-        var detail = $"weather fetch failed for {failed} of {races.Count} races";
-        return failed switch
+        if (failures.IsEmpty)
         {
-            0 => With(SectionState.Ok, null, fetched.ToArray()),
-            _ when fetched.IsEmpty => Without(SectionState.Unavailable, detail),
-            _ => With(SectionState.Partial, detail, fetched.ToArray()),
-        };
+            return With(SectionState.Ok, null, fetched.ToArray());
+        }
+
+        if (fetched.IsEmpty)
+        {
+            var classes = failures.Values.Distinct().ToList();
+            return Without(SectionState.Unavailable,
+                SourceFailureText.Describe(classes.Count == 1 ? classes[0] : SourceFailure.ProviderError));
+        }
+
+        return With(SectionState.Partial, $"weather fetch failed for {failures.Count} of {races.Count} races", fetched.ToArray());
     }
 
     private async Task FetchAsync(
         Race race,
         SemaphoreSlim slots,
         ConcurrentDictionary<int, ImmutableArray<HourlyReading>> fetched,
+        ConcurrentDictionary<int, SourceFailure> failures,
         CancellationToken cancellation)
     {
         await slots.WaitAsync(cancellation);
@@ -67,9 +74,10 @@ public sealed class WeatherEnricher(IWeatherSource weather, WeatherSettings sett
             var day = DateOnly.FromDateTime(race.ScheduledStart.UtcDateTime);
             fetched[race.Round] = await weather.GetHourlyAsync(race.Circuit.Location!, day.AddDays(-1), day.AddDays(1), cancellation);
         }
-        catch (SourceUnavailableException)
+        catch (SourceUnavailableException ex)
         {
             // This race has no weather; the others carry on.
+            failures[race.Round] = ex.Failure;
         }
         finally
         {

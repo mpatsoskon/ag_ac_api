@@ -112,7 +112,7 @@ Start the service in Development, as in the quick start. Demos 2 and 3 use the f
 
 - `Api` is `jolpica`, `openf1`, `open-meteo` or `wikipedia`.
 - `Mode` is `Latency` (every attempt waits `DelayMs` first) or `Outage` (every attempt gets a `503` without being sent).
-- Edit the file while the service runs and save it. The change applies to the next request without a restart, which would clear the cache and the statistics. An invalid value, such as `"Mode": "lateny"`, logs a warning and switches injection off instead of breaking the calls. An unknown `Api` name is valid but matches no client, so nothing is injected and nothing is logged.
+- Edit the file while the service runs and save it. The change applies to the next request without a restart, which would clear the statistics and, unless Redis is configured, the cache. An invalid value, such as `"Mode": "lateny"`, logs a warning and switches injection off instead of breaking the calls. An unknown `Api` name is valid but matches no client, so nothing is injected and nothing is logged.
 - Injected faults count in `/api/statistics`, and the retries and the circuit breaker react to them as they would to a real fault.
 
 Set `Enabled` back to `false` when you are done. The file in the repository has it off.
@@ -456,7 +456,7 @@ The detail loads the season through the same cache as the list, so it makes one 
 - What is cached: a season's results per provider, OpenF1's track data per season, Open-Meteo's weather per circuit and date range, and Wikipedia's articles, season article and searches. Keys are built with the invariant culture.
 - A failed call stores nothing, so the next request tries again.
 - A cache hit sends no request, so it does not show in `/api/statistics`.
-- The cache lives in the process. A restart clears it, and two instances each have their own.
+- Without Redis the cache lives in the process: a restart clears it, and two instances each have their own. With Redis, cached seasons survive restarts and are shared between instances.
 
 ### Resilience and fallback
 

@@ -24,7 +24,7 @@ The sources:
 - **Open-Meteo**: historical weather at the circuit during the race.
 - **Wikipedia**: each race's article summary, and relevance search across a season's race articles.
 
-**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Each race carries its Wikipedia summary, and the response carries the season's article. `q` keeps the races whose Wikipedia article matches a search term, and `sort=relevance` orders them by Wikipedia's search rank. The OpenF1 fallback and anomaly logging are coming. `GET /api/statistics` (admin only) shows request statistics per external API.
+**Status:** `GET /api/races` lists a season's races and results from Jolpica, with filtering, sorting, paging and caching. For seasons from 2023 it adds OpenF1's track data (the rain sensor, safety cars and red flags). For every season it adds Open-Meteo's weather over each race window (temperature, rain, wind and gusts). Each race gets a wet or dry verdict from the track sensor when OpenF1 has it and from the weather model otherwise, so seasons before 2023 get verdicts and the wet-versus-dry comparison too. Each race carries its Wikipedia summary, and the response carries the season's article. `q` keeps the races whose Wikipedia article matches a search term, and `sort=relevance` orders them by Wikipedia's search rank. When Jolpica is down, seasons from 2023 fall back to OpenF1's results. Anomaly logging is coming. `GET /api/statistics` (admin only) shows request statistics per external API.
 
 ## How this meets the brief
 
@@ -35,7 +35,7 @@ The sources:
 | At least three APIs fetched simultaneously | `src/RaceAggregator.Application/Seasons/SeasonLoader.cs`, `src/RaceAggregator.Application/Races/GetRacesHandler.cs` | `SeasonLoaderTests`, `GetRacesHandlerTests` | `GET /api/races?season=2024&q=rain` on a cold cache |
 | An endpoint returning the aggregated data | `src/RaceAggregator.Api/Endpoints/RacesEndpoints.cs` | `RacesEndpointTests`, `EndToEndTests` | `GET /api/races?season=2024` |
 | Filtering and sorting by date, relevance and category | `src/RaceAggregator.Application/Races` | `RacesRequestParserTests`, `RaceListingTests`, `GetRacesHandlerTests` | `GET /api/races?season=2024&from=2024-10-01&sort=-winnerGrid`; `GET /api/races?season=2024&q=rain&sort=relevance` |
-| Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors`, `src/RaceAggregator.Infrastructure/Http` | `FallbackRaceResultsTests`, `RacesEndpointTests`, `PipelineTests` | `GET /api/races?season=abc` gives `400`; provider calls go through retries with backoff, a circuit breaker per API and a shared rate limiter per API; the OpenF1 fallback (coming) |
+| Error handling, transient failures and fallback | `src/RaceAggregator.Application/Sources`, `src/RaceAggregator.Api/Errors`, `src/RaceAggregator.Infrastructure/Http`, `src/RaceAggregator.Infrastructure/OpenF1/OpenF1RaceResults.cs` | `FallbackRaceResultsTests`, `RacesEndpointTests`, `PipelineTests`, `OpenF1RaceResultsTests`, `EndToEndTests` | `GET /api/races?season=abc` gives `400`; provider calls go through retries with backoff, a circuit breaker per API and a shared rate limiter per API; with Jolpica unreachable, `GET /api/races?season=2024` comes from OpenF1 (see [Fallback to OpenF1](#fallback-to-openf1)) |
 | Unit tests | `tests/` | | `dotnet test` |
 | Documentation | this README | | |
 | Caching; performance optimisations | `src/RaceAggregator.Infrastructure/Caching` | `CachedAdaptersTests`, `EndToEndTests` | repeat `GET /api/races?season=2024` |
@@ -163,6 +163,36 @@ How it is kept thread-safe:
 - Under that lock an entry holds the lifetime totals (overall and per bucket) and a ring of per-minute slots stamped with the minute. A write resets a slot whose stamp is old. A read ignores slots outside the anomaly window, so a quiet API does not show stale minutes.
 - A snapshot is copied under the same lock, so the bucket counts always add up to the total.
 - A short lock was chosen over `Interlocked`. One update changes several fields that must agree with each other: count, sum, bucket and slot rotation. With separate atomic operations a reader could see the count of one request and the sum of another. A short lock is easy to prove correct, and its cost is negligible next to network latency. APIs do not contend with each other.
+
+## Fallback to OpenF1
+
+When Jolpica fails and the season isn't cached, seasons from 2023 (`Sources:OpenF1:FirstSeason`) are served from OpenF1 instead. Jolpica counts as failed on an error, a timeout, rate limiting, an open circuit or an empty season. Earlier seasons get `503`, because OpenF1 has no data before 2023.
+
+To see it, start the service with Jolpica pointed at a closed port, then request a season from 2023 on:
+
+```bash
+dotnet run --project src/RaceAggregator.Api -- --Sources:Jolpica:BaseUrl=http://127.0.0.1:9/
+```
+
+A cold load takes about 15 to 20 seconds, because OpenF1's rate limit spaces its nine calls about 2.3 seconds apart. The races are OpenF1's race sessions in start order. Called-off races are dropped before numbering (OpenF1 still lists the cancelled 2023 Imola race), so the rounds match Jolpica's. The race time is the winner's time, and the grid is the starting grid of the meeting's Qualifying session.
+
+What changes on fallback:
+
+- **Names** follow OpenF1's spelling. Drivers come from first and last name, and teams read like "Red Bull Racing" rather than "Red Bull". The three-letter codes are the same.
+- **No coordinates.** OpenF1 has none, so `weather` is `unavailable` with detail `no circuit coordinates`, and the verdicts come from the track sensor alone (`basis: track-sensor`). The circuit name is OpenF1's short name, such as "Interlagos".
+- **Article titles** are "{season} {meeting name}", such as "2024 São Paulo Grand Prix". They resolve through Wikipedia's redirects like Jolpica's titles.
+- **Grids** come from OpenF1's starting grid, which sometimes leaves out a pit-lane starter (the grid is then `null`) and sometimes lists one 20th. 33 of the 1,398 grid slots in 2023–2025 differ from Jolpica.
+- **Outcomes** come from OpenF1's flags. A missing position without a flag counts as a disqualification, as at Austin 2023.
+
+What you see in `sources`: the `races` entry names OpenF1 and the fallback, with Jolpica's failure class as its detail.
+
+```json
+{ "section": "races", "provider": "openf1", "origin": "fallback", "status": "ok", "detail": "provider error" }
+```
+
+- The detail is `provider error`, `timeout` or `rate limited`, or `circuit open` once Jolpica's breaker has opened. For the 30 seconds it stays open, requests fall back at once.
+- The fallback's copy is cached under its own key, and every request tries Jolpica first. Once Jolpica recovers, the response comes from it again (`origin: primary`).
+- When OpenF1 fails too, the response is `503`, and its ProblemDetails name both failures, such as "Jolpica: provider error; OpenF1 (fallback): live session lockout". If either was rate limited, `Retry-After` carries the provider's value, our rate limiter's hint, or else 60 seconds.
 
 ## Endpoint reference (coming)
 

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using RaceAggregator.Api.IntegrationTests.TestDoubles;
@@ -169,6 +170,86 @@ public class EndToEndTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         (await requestB).StatusCode.ShouldBe(HttpStatusCode.OK);
         network.Calls.ShouldBe(coldLoadCalls);
+    }
+
+    [Fact]
+    public async Task Jolpica_failure_falls_back_to_openf1()
+    {
+        var network = new SampleHandler("e2e");
+        network.FailHost("api.jolpi.ca", () => new HttpResponseMessage(HttpStatusCode.BadGateway));
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        var sources = body.GetProperty("sources");
+        sources[0].GetRawText()
+            .ShouldBe("""{"section":"races","provider":"openf1","origin":"fallback","status":"ok","detail":"provider error"}""");
+        sources.EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "weather").GetRawText()
+            .ShouldBe("""{"section":"weather","provider":"open-meteo","origin":null,"status":"unavailable","detail":"no circuit coordinates"}""");
+        // The fallback's titles are "{season} {meeting name}", which resolve to the same articles.
+        sources.EnumerateArray()
+            .Single(source => source.GetProperty("section").GetString() == "articles").GetRawText()
+            .ShouldBe("""{"section":"articles","provider":"wikipedia","origin":null,"status":"ok","detail":null}""");
+        var items = body.GetProperty("items").EnumerateArray().ToList();
+        items.Select(item => item.GetProperty("name").GetString()).ShouldBe(["São Paulo Grand Prix", "Las Vegas Grand Prix"]);
+        items[0].GetProperty("winner").GetRawText()
+            .ShouldBe("""{"code":"VER","name":"Max Verstappen","team":"Red Bull Racing","grid":17}""");
+        // Without coordinates there is no weather model, so the track sensor decides every race.
+        items.Select(item => item.GetProperty("conditions").GetProperty("basis").GetString())
+            .ShouldAllBe(basis => basis == "track-sensor");
+    }
+
+    [Fact]
+    public async Task OpenF1_lockout_degrades_track_only()
+    {
+        var network = new SampleHandler("e2e");
+        network.FailHost("api.openf1.org", () => new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent(
+                """{"detail":"Live F1 session in progress. Global API access (including past sessions) is restricted to authenticated users until the session ends."}"""),
+        });
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        var sources = body.GetProperty("sources").EnumerateArray().ToList();
+        sources.Single(source => source.GetProperty("section").GetString() == "track").GetRawText()
+            .ShouldBe("""{"section":"track","provider":"openf1","origin":null,"status":"unavailable","detail":"live session lockout"}""");
+        sources.Where(source => source.GetProperty("section").GetString() != "track")
+            .ShouldAllBe(source => source.GetProperty("status").GetString() == "ok");
+        body.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("conditions").GetProperty("basis").GetString())
+            .ShouldAllBe(basis => basis == "weather-model");
+    }
+
+    [Fact]
+    public async Task Both_rate_limited_is_503_with_retry_after()
+    {
+        var network = new SampleHandler("e2e");
+        foreach (var host in new[] { "api.jolpi.ca", "api.openf1.org" })
+        {
+            network.FailHost(host, () => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(29)) },
+            });
+        }
+
+        await using var app = factory.WithNetwork(network);
+        var client = await app.CreateClientAs("demo");
+
+        var response = await client.GetAsync(Season2024, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (response.Headers.RetryAfter?.ToString()).ShouldBe("29");
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        body.GetProperty("detail").GetString().ShouldBe("Jolpica: rate limited; OpenF1 (fallback): rate limited");
     }
 
     private static long JolpicaRequests(string statistics)

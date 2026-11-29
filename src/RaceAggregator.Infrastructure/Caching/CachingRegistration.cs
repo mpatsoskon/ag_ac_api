@@ -12,6 +12,7 @@ namespace RaceAggregator.Infrastructure.Caching;
 public static class CachingRegistration
 {
     private const string CachedJolpica = "cached-jolpica";
+    private const string CachedOpenF1 = "cached-openf1";
 
     public static IServiceCollection AddCaching(this IServiceCollection services, IConfiguration configuration)
     {
@@ -24,11 +25,15 @@ public static class CachingRegistration
             ApiNames.Jolpica,
             sp.GetRequiredService<HybridCache>(),
             sp.GetRequiredService<IOptions<CacheOptions>>().Value));
+        services.AddKeyedSingleton<IRaceResultsSource>(CachedOpenF1, (sp, _) => new CachedRaceResults(
+            sp.GetRequiredKeyedService<IRaceResultsSource>(ApiNames.OpenF1),
+            ApiNames.OpenF1,
+            sp.GetRequiredService<HybridCache>(),
+            sp.GetRequiredService<IOptions<CacheOptions>>().Value));
 
-        services.AddSingleton<NoFallback>();
         services.AddSingleton(sp => new FallbackRaceResults(
             sp.GetRequiredKeyedService<IRaceResultsSource>(CachedJolpica),
-            sp.GetRequiredService<NoFallback>(),
+            sp.GetRequiredKeyedService<IRaceResultsSource>(CachedOpenF1),
             new FallbackSettings(
                 ApiNames.Jolpica, "Jolpica", ApiNames.OpenF1, "OpenF1",
                 sp.GetRequiredService<IOptions<OpenF1Options>>().Value.FirstSeason)));

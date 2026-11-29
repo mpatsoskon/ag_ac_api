@@ -24,6 +24,7 @@ public static class OpenF1Registration
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<HybridCache>(),
             sp.GetRequiredService<IOptions<CacheOptions>>().Value));
+        services.AddKeyedSingleton<IRaceResultsSource, OpenF1RaceResults>(ApiNames.OpenF1);
         services.AddKeyedSingleton<ITrackDataSource, OpenF1TrackData>(ApiNames.OpenF1);
         services.AddSingleton<ITrackDataSource>(sp => new CachedTrackData(
             sp.GetRequiredKeyedService<ITrackDataSource>(ApiNames.OpenF1),

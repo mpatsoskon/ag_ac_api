@@ -707,4 +707,4 @@ The data comes from:
 - **Open-Meteo**, for historical weather. Its data is licensed under CC BY 4.0, and its free service is for non-commercial use only.
 - **Wikipedia**, for the race and season article summaries and the relevance search. Its text is licensed under CC BY-SA 4.0, and every article in a response carries the link to its Wikipedia page.
 
-The test samples are trimmed responses from these sources and keep their licences; [tests/README.md](tests/README.md) lists them.
+The test samples are real responses from these sources and keep their licences; [tests/README.md](tests/README.md) lists them.
